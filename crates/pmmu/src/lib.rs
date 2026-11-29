@@ -103,7 +103,11 @@ pub struct Pmmu {
 }
 
 fn mask(bits: u32) -> u32 {
-    if bits >= 32 { u32::MAX } else { (1u32 << bits) - 1 }
+    if bits >= 32 {
+        u32::MAX
+    } else {
+        (1u32 << bits) - 1
+    }
 }
 
 enum Fail {
@@ -136,7 +140,11 @@ impl Pmmu {
     }
 
     fn config(&self) -> Config {
-        Config { tc: self.tc, crp: self.crp, srp: self.srp }
+        Config {
+            tc: self.tc,
+            crp: self.crp,
+            srp: self.srp,
+        }
     }
 
     fn transparent(&self, addr: u32, fc: u8, write: bool) -> bool {
@@ -161,12 +169,19 @@ impl Pmmu {
     fn lookup(&self, addr: u32, fc: u8, write: bool) -> Option<u32> {
         let ps = self.page_shift();
         let page = addr & !mask(ps);
-        let e = self.atc.iter().find(|e| e.valid && e.logical == page && e.fc == fc)?;
+        let e = self
+            .atc
+            .iter()
+            .find(|e| e.valid && e.logical == page && e.fc == fc)?;
         (!write || (e.modified && !e.wp)).then(|| e.physical | (addr & mask(ps)))
     }
 
     fn insert(&mut self, e: Entry) {
-        if let Some(slot) = self.atc.iter_mut().find(|x| x.valid && x.logical == e.logical && x.fc == e.fc) {
+        if let Some(slot) = self
+            .atc
+            .iter_mut()
+            .find(|x| x.valid && x.logical == e.logical && x.fc == e.fc)
+        {
             *slot = e;
             return;
         }
@@ -203,7 +218,11 @@ impl Pmmu {
 
     fn atc_status(&self, addr: u32, fc: u8) -> u16 {
         let ps = self.page_shift();
-        match self.atc.iter().find(|e| e.valid && e.logical == addr & !mask(ps) && e.fc == fc) {
+        match self
+            .atc
+            .iter()
+            .find(|e| e.valid && e.logical == addr & !mask(ps) && e.fc == fc)
+        {
             Some(e) => (if e.wp { MMUSR_W } else { 0 }) | if e.modified { MMUSR_M } else { 0 },
             None => MMUSR_I,
         }
@@ -211,7 +230,12 @@ impl Pmmu {
 }
 
 /// The physical address for a logical access, or the fault. Call from the machine's `Bus::translate`.
-pub fn translate<B: Bus + HasPmmu>(bus: &mut B, addr: u32, fc: u8, write: bool) -> Result<u32, BusFault> {
+pub fn translate<B: Bus + HasPmmu>(
+    bus: &mut B,
+    addr: u32,
+    fc: u8,
+    write: bool,
+) -> Result<u32, BusFault> {
     let cfg = {
         let p = bus.pmmu();
         if fc == 7 || p.transparent(addr, fc, write) || !p.enabled() {
@@ -232,7 +256,15 @@ pub fn translate<B: Bus + HasPmmu>(bus: &mut B, addr: u32, fc: u8, write: bool) 
 
 /// Walks the tables for `addr`. `max_level` stops the walk after that many table accesses (PTEST); `update` writes
 /// the U and M bits back.
-fn walk<B: Bus>(cfg: Config, bus: &mut B, addr: u32, fc: u8, write: bool, max_level: u8, update: bool) -> Walk {
+fn walk<B: Bus>(
+    cfg: Config,
+    bus: &mut B,
+    addr: u32,
+    fc: u8,
+    write: bool,
+    max_level: u8,
+    update: bool,
+) -> Walk {
     let mut w = Walk::default();
     let tc = cfg.tc;
     let (ps, is) = ((tc >> 20) & 0xF, (tc >> 16) & 0xF);
@@ -242,7 +274,11 @@ fn walk<B: Bus>(cfg: Config, bus: &mut B, addr: u32, fc: u8, write: bool, max_le
         return w;
     }
     let supervisor = fc & 4 != 0;
-    let root = if tc & TC_SRE != 0 && supervisor { cfg.srp } else { cfg.crp };
+    let root = if tc & TC_SRE != 0 && supervisor {
+        cfg.srp
+    } else {
+        cfg.crp
+    };
     let mut dt = (root >> 32) as u32 & 3;
     let mut table = root as u32 & 0xFFFF_FFF0;
     let mut limit: Option<(bool, u32)> = Some((root >> 63 != 0, (root >> 48) as u32 & 0x7FFF));
@@ -270,7 +306,14 @@ fn walk<B: Bus>(cfg: Config, bus: &mut B, addr: u32, fc: u8, write: bool, max_le
     if dt == 1 {
         // the root pointer is itself a page descriptor: one flat region
         let r = 32 - is;
-        finish(&mut w, (table & !mask(r)) | (addr & mask(r)), false, false, false, false);
+        finish(
+            &mut w,
+            (table & !mask(r)) | (addr & mask(r)),
+            false,
+            false,
+            false,
+            false,
+        );
         return w;
     }
     // the steps: an optional function code level, then the nonzero index fields
@@ -302,7 +345,11 @@ fn walk<B: Bus>(cfg: Config, bus: &mut B, addr: u32, fc: u8, write: bool, max_le
         levels += 1;
         w.last_descriptor = a;
         let d0 = bus.read(a, Size::L, 5);
-        let d1 = if dt == 3 { bus.read(a.wrapping_add(4), Size::L, 5) } else { d0 };
+        let d1 = if dt == 3 {
+            bus.read(a.wrapping_add(4), Size::L, 5)
+        } else {
+            d0
+        };
         let ndt = d0 & 3;
         let (d_wp, d_u, d_m, d_ci) = (d0 & 4 != 0, d0 & 8 != 0, d0 & 0x10 != 0, d0 & 0x40 != 0);
         wp |= d_wp;
@@ -334,7 +381,14 @@ fn walk<B: Bus>(cfg: Config, bus: &mut B, addr: u32, fc: u8, write: bool, max_le
                 let modified = d_m || (update && write && !wp);
                 let r = 32 - is - consumed;
                 let base = if dt == 3 { d1 } else { d0 } & 0xFFFF_FF00;
-                finish(&mut w, (base & !mask(r)) | (addr & mask(r)), wp, sup_only, ci, modified);
+                finish(
+                    &mut w,
+                    (base & !mask(r)) | (addr & mask(r)),
+                    wp,
+                    sup_only,
+                    ci,
+                    modified,
+                );
                 w.status |= levels as u16;
                 return w;
             }
@@ -344,7 +398,11 @@ fn walk<B: Bus>(cfg: Config, bus: &mut B, addr: u32, fc: u8, write: bool, max_le
                     return w;
                 }
                 table = (if dt == 3 { d1 } else { d0 }) & 0xFFFF_FFF0;
-                limit = if ndt == 3 { Some((d0 >> 31 != 0, (d0 >> 16) & 0x7FFF)) } else { None };
+                limit = if ndt == 3 {
+                    Some((d0 >> 31 != 0, (d0 >> 16) & 0x7FFF))
+                } else {
+                    None
+                };
                 dt = ndt;
             }
         }
@@ -443,15 +501,20 @@ fn pmove_root<B: Bus + HasPmmu>(cpu: &mut Cpu, bus: &mut B, mode: u8, reg: u8, e
         if preg == 0 {
             cpu.cp_write(bus, a, Size::L, tc).map_err(fault)
         } else {
-            cpu.cp_write(bus, a, Size::L, (v >> 32) as u32).map_err(fault)?;
-            cpu.cp_write(bus, a.wrapping_add(4), Size::L, v as u32).map_err(fault)
+            cpu.cp_write(bus, a, Size::L, (v >> 32) as u32)
+                .map_err(fault)?;
+            cpu.cp_write(bus, a.wrapping_add(4), Size::L, v as u32)
+                .map_err(fault)
         }
     } else {
         let v = if preg == 0 {
             cpu.cp_read(bus, a, Size::L).map_err(fault)? as u64
         } else {
             let hi = cpu.cp_read(bus, a, Size::L).map_err(fault)? as u64;
-            hi << 32 | cpu.cp_read(bus, a.wrapping_add(4), Size::L).map_err(fault)? as u64
+            hi << 32
+                | cpu
+                    .cp_read(bus, a.wrapping_add(4), Size::L)
+                    .map_err(fault)? as u64
         };
         let p = bus.pmmu();
         match preg {
@@ -505,7 +568,11 @@ fn flush_or_load<B: Bus + HasPmmu>(cpu: &mut Cpu, bus: &mut B, mode: u8, reg: u8
         m @ (4 | 6) => {
             let fc = fc_field(cpu, fc_bits)?;
             let fcmask = ((ext >> 5) & 7) as u8;
-            let addr = if m == 6 { Some(operand(cpu, bus, mode, reg, 4)?) } else { None };
+            let addr = if m == 6 {
+                Some(operand(cpu, bus, mode, reg, 4)?)
+            } else {
+                None
+            };
             bus.pmmu().flush_matching(fc, fcmask, addr);
             Ok(())
         }

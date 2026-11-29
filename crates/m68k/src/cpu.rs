@@ -271,7 +271,8 @@ impl Cpu {
     // ---- memory ----
 
     fn tr<B: Bus>(bus: &mut B, addr: u32, fc: u8, write: bool) -> Result<u32, Exc> {
-        bus.translate(addr, fc, write).map_err(|_| Exc::BusError { addr, write, fc })
+        bus.translate(addr, fc, write)
+            .map_err(|_| Exc::BusError { addr, write, fc })
     }
 
     pub(crate) fn read_mem<B: Bus>(
@@ -302,7 +303,10 @@ impl Cpu {
         }
         if size == Size::L && (addr & 2 != 0 || !self.model.at_least_020()) {
             let a2 = addr.wrapping_add(2);
-            let (p1, p2) = (Self::tr(bus, addr, fc, false)?, Self::tr(bus, a2, fc, false)?);
+            let (p1, p2) = (
+                Self::tr(bus, addr, fc, false)?,
+                Self::tr(bus, a2, fc, false)?,
+            );
             let hi = bus.read(p1, Size::W, fc) & 0xFFFF;
             let lo = bus.read(p2, Size::W, fc) & 0xFFFF;
             return Ok(hi << 16 | lo);
@@ -605,7 +609,14 @@ impl Cpu {
         self.insn_pc = self.pc;
         // the 68030's PMMU can refuse an access half way through an instruction: remember the registers
         self.snapshot = if self.model == Model::M68030 {
-            Some(Snapshot { d: self.d, a: self.a, sr: self.sr, usp: self.usp, isp: self.isp, msp: self.msp })
+            Some(Snapshot {
+                d: self.d,
+                a: self.a,
+                sr: self.sr,
+                usp: self.usp,
+                isp: self.isp,
+                msp: self.msp,
+            })
         } else {
             None
         };

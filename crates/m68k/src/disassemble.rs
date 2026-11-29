@@ -47,7 +47,11 @@ fn s16(v: u32) -> i32 {
 }
 
 fn shex(v: i32) -> String {
-    if v < 0 { format!("-${:x}", v.unsigned_abs()) } else { format!("${v:x}") }
+    if v < 0 {
+        format!("-${:x}", v.unsigned_abs())
+    } else {
+        format!("${v:x}")
+    }
 }
 
 fn sfx(sz: u8) -> &'static str {
@@ -148,7 +152,10 @@ fn ea(r: &mut Rd, mode: u32, rg: u32, sz: u8, model: Model) -> Option<String> {
         (7, 1) => format!("${:x}", r.long()?),
         (7, 2) => {
             let base = r.addr();
-            format!("${:x}(pc)", base.wrapping_add(s16(r.word()?) as u32) & 0xFF_FFFF)
+            format!(
+                "${:x}(pc)",
+                base.wrapping_add(s16(r.word()?) as u32) & 0xFF_FFFF
+            )
         }
         (7, 3) => indexed(r, "pc", model)?,
         (7, 4) => r.imm(sz)?,
@@ -170,7 +177,11 @@ fn reglist(mask: u32, reversed: bool) -> String {
             while i + 1 < 8 && has(base + i + 1) {
                 i += 1;
             }
-            parts.push(if start == i { format!("{kind}{start}") } else { format!("{kind}{start}-{kind}{i}") });
+            parts.push(if start == i {
+                format!("{kind}{start}")
+            } else {
+                format!("{kind}{start}-{kind}{i}")
+            });
             i += 1;
         }
     }
@@ -179,7 +190,11 @@ fn reglist(mask: u32, reversed: bool) -> String {
 
 /// Disassembles the instruction at the start of `bytes`, located at `pc`, for `model`: its text and length in bytes.
 pub fn disassemble(bytes: &[u8], pc: u32, model: Model) -> (String, usize) {
-    let mut r = Rd { b: bytes, pos: 0, pc };
+    let mut r = Rd {
+        b: bytes,
+        pos: 0,
+        pc,
+    };
     match r.word() {
         None => match bytes.first() {
             Some(b) => (format!("dc.b ${b:x}"), 1),
@@ -201,7 +216,11 @@ fn size2(op: u32) -> Option<u8> {
 
 fn pair(op: u32, adj: u32, name: &str) -> String {
     let (n, rx) = (op & 7, (op >> 9) & 7);
-    let (a, b) = if op & 8 == 0 { (format!("d{n}"), format!("d{rx}")) } else { (format!("-(a{n})"), format!("-(a{rx})")) };
+    let (a, b) = if op & 8 == 0 {
+        (format!("d{n}"), format!("d{rx}"))
+    } else {
+        (format!("-(a{n})"), format!("-(a{rx})"))
+    };
     format!("{name} {a},{b},#${adj:x}")
 }
 
@@ -220,7 +239,11 @@ fn instruction(r: &mut Rd, op: u32, model: Model) -> Option<String> {
             let src = ea(r, m, n, sz, model)?;
             let dm = (op >> 6) & 7;
             let dst = ea(r, dm, rx, sz, model)?;
-            if dm == 1 { format!("movea{} {src},{dst}", sfx(sz)) } else { format!("move{} {src},{dst}", sfx(sz)) }
+            if dm == 1 {
+                format!("movea{} {src},{dst}", sfx(sz))
+            } else {
+                format!("move{} {src},{dst}", sfx(sz))
+            }
         }
         4 => return line4(r, op, model),
         5 => match size2(op) {
@@ -233,7 +256,10 @@ fn instruction(r: &mut Rd, op: u32, model: Model) -> Option<String> {
                 let cc = CC[((op >> 8) & 0xF) as usize];
                 if m == 1 {
                     let base = r.addr();
-                    format!("db{cc} d{n},${:x}", base.wrapping_add(s16(r.word()?) as u32) & 0xFF_FFFF)
+                    format!(
+                        "db{cc} d{n},${:x}",
+                        base.wrapping_add(s16(r.word()?) as u32) & 0xFF_FFFF
+                    )
                 } else if m == 7 && (2..=4).contains(&n) {
                     if !m20 {
                         return None;
@@ -261,7 +287,10 @@ fn instruction(r: &mut Rd, op: u32, model: Model) -> Option<String> {
                 0xFF if m20 => (r.long()? as i32, ".l"),
                 d => (s8(d), ".s"),
             };
-            format!("{name}{size} ${:x}", base.wrapping_add(disp as u32) & 0xFF_FFFF)
+            format!(
+                "{name}{size} ${:x}",
+                base.wrapping_add(disp as u32) & 0xFF_FFFF
+            )
         }
         7 => {
             if op & 0x100 != 0 {
@@ -271,13 +300,20 @@ fn instruction(r: &mut Rd, op: u32, model: Model) -> Option<String> {
         }
         8 | 0xC => {
             let eight = op >> 12 == 8;
-            let (or, mulu, muls, bcd) =
-                if eight { ("or", "divu", "divs", "sbcd") } else { ("and", "mulu", "muls", "abcd") };
+            let (or, mulu, muls, bcd) = if eight {
+                ("or", "divu", "divs", "sbcd")
+            } else {
+                ("and", "mulu", "muls", "abcd")
+            };
             match (op >> 6) & 7 {
                 3 => format!("{mulu}.w {},d{rx}", ea(r, m, n, 1, model)?),
                 7 => format!("{muls}.w {},d{rx}", ea(r, m, n, 1, model)?),
                 _ if op & 0x1F0 == 0x100 => {
-                    if op & 8 == 0 { format!("{bcd} d{n},d{rx}") } else { format!("{bcd} -(a{n}),-(a{rx})") }
+                    if op & 8 == 0 {
+                        format!("{bcd} d{n},d{rx}")
+                    } else {
+                        format!("{bcd} -(a{n}),-(a{rx})")
+                    }
                 }
                 _ if eight && op & 0x1F0 == 0x140 => {
                     if !m20 {
@@ -320,7 +356,11 @@ fn instruction(r: &mut Rd, op: u32, model: Model) -> Option<String> {
                 7 => format!("{name}a.l {},a{rx}", ea(r, m, n, 2, model)?),
                 om if om >= 4 && m <= 1 => {
                     let sz = (om & 3) as u8;
-                    if m == 0 { format!("{name}x{} d{n},d{rx}", sfx(sz)) } else { format!("{name}x{} -(a{n}),-(a{rx})", sfx(sz)) }
+                    if m == 0 {
+                        format!("{name}x{} d{n},d{rx}", sfx(sz))
+                    } else {
+                        format!("{name}x{} -(a{n}),-(a{rx})", sfx(sz))
+                    }
                 }
                 om => {
                     let sz = (om & 3) as u8;
@@ -352,8 +392,9 @@ fn instruction(r: &mut Rd, op: u32, model: Model) -> Option<String> {
 }
 
 const FCC: [&str; 32] = [
-    "f", "eq", "ogt", "oge", "olt", "ole", "ogl", "or", "un", "ueq", "ugt", "uge", "ult", "ule", "ne", "t", "sf", "seq",
-    "gt", "ge", "lt", "le", "gl", "gle", "ngle", "ngl", "nle", "nlt", "nge", "ngt", "sne", "st",
+    "f", "eq", "ogt", "oge", "olt", "ole", "ogl", "or", "un", "ueq", "ugt", "uge", "ult", "ule",
+    "ne", "t", "sf", "seq", "gt", "ge", "lt", "le", "gl", "gle", "ngle", "ngl", "nle", "nlt",
+    "nge", "ngt", "sne", "st",
 ];
 
 const FFMT: [&str; 8] = ["l", "s", "x", "p", "w", "d", "b", "p"];
@@ -437,7 +478,11 @@ fn fp_list(mask: u32) -> String {
         while i + 1 < 8 && mask >> (i + 1) & 1 != 0 {
             i += 1;
         }
-        parts.push(if s == i { format!("fp{s}") } else { format!("fp{s}-fp{i}") });
+        parts.push(if s == i {
+            format!("fp{s}")
+        } else {
+            format!("fp{s}-fp{i}")
+        });
         i += 1;
     }
     parts.join("/")
@@ -479,7 +524,11 @@ fn fpu(r: &mut Rd, op: u32, kind: u32, m: u32, n: u32, model: Model) -> Option<S
                         return Some(format!("fsincos.{fmt} {s},fp{}:fp{dst}", o & 7));
                     }
                     let name = fp_name(o)?;
-                    Some(if name == "ftst" { format!("ftst.{fmt} {s}") } else { format!("{name}.{fmt} {s},fp{dst}") })
+                    Some(if name == "ftst" {
+                        format!("ftst.{fmt} {s}")
+                    } else {
+                        format!("{name}.{fmt} {s},fp{dst}")
+                    })
                 }
                 0b011 => {
                     if m == 1 || (m == 7 && n >= 2) || (m == 0 && matches!(src, 2 | 3 | 5 | 7)) {
@@ -503,8 +552,11 @@ fn fpu(r: &mut Rd, op: u32, kind: u32, m: u32, n: u32, model: Model) -> Option<S
                     if !to_reg && (m == 7 && n >= 2 || m == 1 && sel != 1) {
                         return None;
                     }
-                    let names: Vec<&str> =
-                        [(4, "fpcr"), (2, "fpsr"), (1, "fpiar")].iter().filter(|(b, _)| sel & b != 0).map(|(_, s)| *s).collect();
+                    let names: Vec<&str> = [(4, "fpcr"), (2, "fpsr"), (1, "fpiar")]
+                        .iter()
+                        .filter(|(b, _)| sel & b != 0)
+                        .map(|(_, s)| *s)
+                        .collect();
                     let list = names.join("/");
                     let e = if (m, n) == (7, 4) {
                         if count != 1 {
@@ -515,7 +567,11 @@ fn fpu(r: &mut Rd, op: u32, kind: u32, m: u32, n: u32, model: Model) -> Option<S
                         ea(r, m, n, 2, model)?
                     };
                     let name = if count == 1 { "fmove.l" } else { "fmovem.l" };
-                    Some(if to_reg { format!("{name} {e},{list}") } else { format!("{name} {list},{e}") })
+                    Some(if to_reg {
+                        format!("{name} {e},{list}")
+                    } else {
+                        format!("{name} {list},{e}")
+                    })
                 }
                 _ => {
                     let to_reg = ext >> 13 == 0b110;
@@ -534,10 +590,18 @@ fn fpu(r: &mut Rd, op: u32, kind: u32, m: u32, n: u32, model: Model) -> Option<S
                     } else {
                         let mask = ext & 0xFF;
                         // bit 7 is fp0 except in the predecrement form, where bit 0 is
-                        fp_list(if pre { mask } else { (mask as u8).reverse_bits() as u32 })
+                        fp_list(if pre {
+                            mask
+                        } else {
+                            (mask as u8).reverse_bits() as u32
+                        })
                     };
                     let e = ea(r, m, n, 2, model)?;
-                    Some(if to_reg { format!("fmovem.x {e},{list}") } else { format!("fmovem.x {list},{e}") })
+                    Some(if to_reg {
+                        format!("fmovem.x {e},{list}")
+                    } else {
+                        format!("fmovem.x {list},{e}")
+                    })
                 }
             }
         }
@@ -550,7 +614,10 @@ fn fpu(r: &mut Rd, op: u32, kind: u32, m: u32, n: u32, model: Model) -> Option<S
             let cc = FCC[cond];
             if m == 1 {
                 let base = r.addr();
-                return Some(format!("fdb{cc} d{n},${:x}", base.wrapping_add(s16(r.word()?) as u32) & 0xFF_FFFF));
+                return Some(format!(
+                    "fdb{cc} d{n},${:x}",
+                    base.wrapping_add(s16(r.word()?) as u32) & 0xFF_FFFF
+                ));
             }
             if m == 7 && n >= 2 {
                 return Some(match n {
@@ -568,11 +635,19 @@ fn fpu(r: &mut Rd, op: u32, kind: u32, m: u32, n: u32, model: Model) -> Option<S
                 return None;
             }
             let base = r.pc.wrapping_add(2);
-            let (disp, size) = if kind == 2 { (s16(r.word()?), ".w") } else { (r.long()? as i32, ".l") };
+            let (disp, size) = if kind == 2 {
+                (s16(r.word()?), ".w")
+            } else {
+                (r.long()? as i32, ".l")
+            };
             if cond == 0 && disp == 0 && kind == 2 {
                 return Some("fnop".into());
             }
-            Some(format!("fb{}{size} ${:x}", FCC[cond], base.wrapping_add(disp as u32) & 0xFF_FFFF))
+            Some(format!(
+                "fb{}{size} ${:x}",
+                FCC[cond],
+                base.wrapping_add(disp as u32) & 0xFF_FFFF
+            ))
         }
         4 | 5 => {
             if m == 0 || m == 1 || (m == 7 && n >= 2) {
@@ -581,7 +656,11 @@ fn fpu(r: &mut Rd, op: u32, kind: u32, m: u32, n: u32, model: Model) -> Option<S
             if kind == 4 && m == 3 || kind == 5 && m == 4 {
                 return None;
             }
-            Some(format!("{} {}", if kind == 4 { "fsave" } else { "frestore" }, ea(r, m, n, 2, model)?))
+            Some(format!(
+                "{} {}",
+                if kind == 4 { "fsave" } else { "frestore" },
+                ea(r, m, n, 2, model)?
+            ))
         }
         _ => None,
     }
@@ -610,18 +689,28 @@ fn pmmu(r: &mut Rd, m: u32, n: u32, model: Model) -> Option<String> {
     let to_mem = ext & 0x200 != 0;
     let fd = if ext & 0x100 != 0 { "fd" } else { "" };
     let mv = |reg: &str, e: String| -> String {
-        if to_mem { format!("pmove {reg},{e}") } else { format!("pmove{fd} {e},{reg}") }
+        if to_mem {
+            format!("pmove {reg},{e}")
+        } else {
+            format!("pmove{fd} {e},{reg}")
+        }
     };
     match ext >> 13 {
         0 if preg == 2 || preg == 3 => Some(mv(if preg == 2 { "tt0" } else { "tt1" }, mem(r)?)),
-        2 if matches!(preg, 0 | 2 | 3) => Some(mv(["tc", "", "srp", "crp"][preg as usize], mem(r)?)),
+        2 if matches!(preg, 0 | 2 | 3) => {
+            Some(mv(["tc", "", "srp", "crp"][preg as usize], mem(r)?))
+        }
         3 if preg == 0 => Some(mv("psr", mem(r)?)),
         1 => {
             let fc = || pmmu_fc(ext & 0x1F);
             match preg {
                 0 => {
                     let e = mem(r)?;
-                    Some(format!("pload{} {},{e}", if to_mem { "r" } else { "w" }, fc()?))
+                    Some(format!(
+                        "pload{} {},{e}",
+                        if to_mem { "r" } else { "w" },
+                        fc()?
+                    ))
                 }
                 1 => Some("pflusha".into()),
                 4 => Some(format!("pflush {},#{}", fc()?, (ext >> 5) & 7)),
@@ -635,8 +724,15 @@ fn pmmu(r: &mut Rd, m: u32, n: u32, model: Model) -> Option<String> {
         4 => {
             let fc = pmmu_fc(ext & 0x1F)?;
             let e = mem(r)?;
-            let an = if ext & 0x100 != 0 { format!(",a{}", (ext >> 5) & 7) } else { String::new() };
-            Some(format!("ptest{} {fc},{e},#{preg}{an}", if to_mem { "r" } else { "w" }))
+            let an = if ext & 0x100 != 0 {
+                format!(",a{}", (ext >> 5) & 7)
+            } else {
+                String::new()
+            };
+            Some(format!(
+                "ptest{} {fc},{e},#{preg}{an}",
+                if to_mem { "r" } else { "w" }
+            ))
         }
         _ => None,
     }
@@ -649,7 +745,11 @@ fn line0(r: &mut Rd, op: u32, model: Model) -> Option<String> {
     let m20 = model.at_least_020();
     let sr = |r: &mut Rd, name: &str, to_sr: bool| -> Option<String> {
         let v = r.word()?;
-        Some(if to_sr { format!("{name}i #${v:x},sr") } else { format!("{name}i #${:x},ccr", v & 0xFF) })
+        Some(if to_sr {
+            format!("{name}i #${v:x},sr")
+        } else {
+            format!("{name}i #${:x},ccr", v & 0xFF)
+        })
     };
     match op {
         0x003C => return sr(r, "or", false),
@@ -664,7 +764,11 @@ fn line0(r: &mut Rd, op: u32, model: Model) -> Option<String> {
         if m == 1 {
             let size = if op & 0x40 != 0 { ".l" } else { ".w" };
             let mem = format!("{}(a{n})", shex(s16(r.word()?)));
-            return Some(if op & 0x80 == 0 { format!("movep{size} {mem},d{rx}") } else { format!("movep{size} d{rx},{mem}") });
+            return Some(if op & 0x80 == 0 {
+                format!("movep{size} {mem},d{rx}")
+            } else {
+                format!("movep{size} d{rx},{mem}")
+            });
         }
         let name = ["btst", "bchg", "bclr", "bset"][((op >> 6) & 3) as usize];
         let sz = if m == 0 { 2 } else { 0 };
@@ -683,7 +787,11 @@ fn line0(r: &mut Rd, op: u32, model: Model) -> Option<String> {
             let ext = r.word()?;
             let rn = reg(ext >> 12, ext & 0x8000 != 0);
             let name = if ext & 0x800 != 0 { "chk2" } else { "cmp2" };
-            return Some(format!("{name}{} {},{rn}", sfx(sz), ea(r, m, n, sz, model)?));
+            return Some(format!(
+                "{name}{} {},{rn}",
+                sfx(sz),
+                ea(r, m, n, sz, model)?
+            ));
         }
         if op == 0x0CFC || op == 0x0EFC {
             let sz = if op == 0x0CFC { 1 } else { 2 };
@@ -707,7 +815,13 @@ fn line0(r: &mut Rd, op: u32, model: Model) -> Option<String> {
             _ => return None,
         };
         let ext = r.word()?;
-        return Some(format!("cas{} d{},d{},{}", sfx(sz), ext & 7, (ext >> 6) & 7, ea(r, m, n, sz, model)?));
+        return Some(format!(
+            "cas{} d{},d{},{}",
+            sfx(sz),
+            ext & 7,
+            (ext >> 6) & 7,
+            ea(r, m, n, sz, model)?
+        ));
     }
     match (op >> 8) & 0xF {
         8 => {
@@ -724,7 +838,11 @@ fn line0(r: &mut Rd, op: u32, model: Model) -> Option<String> {
             let ext = r.word()?;
             let rn = reg(ext >> 12, ext & 0x8000 != 0);
             let e = ea(r, m, n, sz, model)?;
-            Some(if ext & 0x800 != 0 { format!("moves{} {rn},{e}", sfx(sz)) } else { format!("moves{} {e},{rn}", sfx(sz)) })
+            Some(if ext & 0x800 != 0 {
+                format!("moves{} {rn},{e}", sfx(sz))
+            } else {
+                format!("moves{} {e},{rn}", sfx(sz))
+            })
         }
         x => {
             let sz = size2(op)?;
@@ -738,7 +856,11 @@ fn line0(r: &mut Rd, op: u32, model: Model) -> Option<String> {
                 _ => return None,
             };
             let imm = r.imm(sz)?;
-            Some(format!("{name}{} {imm},{}", sfx(sz), ea(r, m, n, sz, model)?))
+            Some(format!(
+                "{name}{} {imm},{}",
+                sfx(sz),
+                ea(r, m, n, sz, model)?
+            ))
         }
     }
 }
@@ -752,7 +874,11 @@ fn mul_div_long(r: &mut Rd, op: u32, model: Model) -> Option<String> {
     let wide = ext & 0x400 != 0;
     if op & 0x40 == 0 {
         let name = if signed { "muls" } else { "mulu" };
-        let dst = if wide { format!("d{dr}:d{dq}") } else { format!("d{dq}") };
+        let dst = if wide {
+            format!("d{dr}:d{dq}")
+        } else {
+            format!("d{dq}")
+        };
         return Some(format!("{name}.l {e},{dst}"));
     }
     let name = if signed { "divs" } else { "divu" };
@@ -794,7 +920,11 @@ fn line4(r: &mut Rd, op: u32, model: Model) -> Option<String> {
                 0x804 if m20 => "isp",
                 _ => return None,
             };
-            return Some(if op & 1 == 0 { format!("movec {cr},{rn}") } else { format!("movec {rn},{cr}") });
+            return Some(if op & 1 == 0 {
+                format!("movec {cr},{rn}")
+            } else {
+                format!("movec {rn},{cr}")
+            });
         }
         _ => {}
     }
@@ -811,7 +941,11 @@ fn line4(r: &mut Rd, op: u32, model: Model) -> Option<String> {
         return Some(format!("unlk a{n}"));
     }
     if op & 0xFFF0 == 0x4E60 {
-        return Some(if op & 8 == 0 { format!("move a{n},usp") } else { format!("move usp,a{n}") });
+        return Some(if op & 8 == 0 {
+            format!("move a{n},usp")
+        } else {
+            format!("move usp,a{n}")
+        });
     }
     if op & 0xFFF8 == 0x4848 && m10 {
         return Some(format!("bkpt #{n}"));
@@ -835,9 +969,19 @@ fn line4(r: &mut Rd, op: u32, model: Model) -> Option<String> {
         let sz = if op & 0x40 != 0 { 2 } else { 1 };
         let mask = r.word()?;
         return Some(if op & 0x400 == 0 {
-            format!("movem{} {},{}", sfx(sz), reglist(mask, m == 4), ea(r, m, n, sz, model)?)
+            format!(
+                "movem{} {},{}",
+                sfx(sz),
+                reglist(mask, m == 4),
+                ea(r, m, n, sz, model)?
+            )
         } else {
-            format!("movem{} {},{}", sfx(sz), ea(r, m, n, sz, model)?, reglist(mask, false))
+            format!(
+                "movem{} {},{}",
+                sfx(sz),
+                ea(r, m, n, sz, model)?,
+                reglist(mask, false)
+            )
         });
     }
     if op & 0xF1C0 == 0x41C0 {
@@ -886,10 +1030,20 @@ fn line_e(r: &mut Rd, op: u32, model: Model) -> Option<String> {
         if !model.at_least_020() {
             return None;
         }
-        let name = ["bftst", "bfextu", "bfchg", "bfexts", "bfclr", "bfffo", "bfset", "bfins"][((op >> 8) & 7) as usize];
+        let name = [
+            "bftst", "bfextu", "bfchg", "bfexts", "bfclr", "bfffo", "bfset", "bfins",
+        ][((op >> 8) & 7) as usize];
         let ext = r.word()?;
-        let off = if ext & 0x800 != 0 { format!("d{}", (ext >> 6) & 7) } else { format!("{}", (ext >> 6) & 31) };
-        let wid = if ext & 0x20 != 0 { format!("d{}", ext & 7) } else { format!("{}", if ext & 31 == 0 { 32 } else { ext & 31 }) };
+        let off = if ext & 0x800 != 0 {
+            format!("d{}", (ext >> 6) & 7)
+        } else {
+            format!("{}", (ext >> 6) & 31)
+        };
+        let wid = if ext & 0x20 != 0 {
+            format!("d{}", ext & 7)
+        } else {
+            format!("{}", if ext & 31 == 0 { 32 } else { ext & 31 })
+        };
         let e = ea(r, m, n, 0, model)?;
         let dn = (ext >> 12) & 7;
         return Some(match (op >> 8) & 7 {
@@ -901,7 +1055,11 @@ fn line_e(r: &mut Rd, op: u32, model: Model) -> Option<String> {
     let sz = ((op >> 6) & 3) as u8;
     let kind = names[((op >> 3) & 3) as usize];
     let dir = if op & 0x100 != 0 { "l" } else { "r" };
-    let count = if op & 0x20 != 0 { format!("d{rx}") } else { format!("#{}", if rx == 0 { 8 } else { rx }) };
+    let count = if op & 0x20 != 0 {
+        format!("d{rx}")
+    } else {
+        format!("#{}", if rx == 0 { 8 } else { rx })
+    };
     Some(format!("{kind}{dir}{} {count},d{n}", sfx(sz)))
 }
 
@@ -937,7 +1095,10 @@ mod tests {
         let m = Model::M68020;
         assert_eq!(dis(&[0x4E7B, 0x0801], m), ("movec d0,vbr".into(), 4));
         assert_eq!(dis(&[0x4E74, 0x0008], Model::M68010), ("rtd #$8".into(), 4));
-        assert_eq!(dis(&[0x4E74, 0x0008], Model::M68000), ("dc.w $4e74".into(), 2));
+        assert_eq!(
+            dis(&[0x4E74, 0x0008], Model::M68000),
+            ("dc.w $4e74".into(), 2)
+        );
         assert_eq!(dis(&[0x49C1], m), ("extb.l d1".into(), 2));
         assert_eq!(dis(&[0x4848], m), ("bkpt #0".into(), 2));
         assert_eq!(dis(&[0x50FC], m), ("trapt".into(), 2));
@@ -949,8 +1110,14 @@ mod tests {
     fn full_format_addressing_and_bit_fields() {
         let m = Model::M68020;
         // move.l ([$10,a0,d1.w*4],$20),d0: pre-indexed, word base displacement and outer displacement
-        assert_eq!(dis(&[0x2030, 0x1522, 0x0010, 0x0020], m), ("move.l ([$10,a0,d1.w*4],$20),d0".into(), 8));
-        assert_eq!(dis(&[0x2030, 0x1522, 0x0010, 0x0020], Model::M68000).0, "dc.w $2030");
+        assert_eq!(
+            dis(&[0x2030, 0x1522, 0x0010, 0x0020], m),
+            ("move.l ([$10,a0,d1.w*4],$20),d0".into(), 8)
+        );
+        assert_eq!(
+            dis(&[0x2030, 0x1522, 0x0010, 0x0020], Model::M68000).0,
+            "dc.w $2030"
+        );
         assert_eq!(dis(&[0xE9D0, 0x0108], m), ("bfextu (a0){4:8},d0".into(), 4));
         assert_eq!(dis(&[0x0CFC, 0x8001, 0x9002], m).1, 6);
         assert_eq!(dis(&[0x60FF, 0x0000, 0x0010], m), ("bra.l $1012".into(), 6));
@@ -961,19 +1128,37 @@ mod tests {
         let m = Model::M68030;
         assert_eq!(dis(&[0xF200, 0x0422], m), ("fadd.x fp1,fp0".into(), 4));
         assert_eq!(dis(&[0xF210, 0x4422], m), ("fadd.s (a0),fp0".into(), 4));
-        assert_eq!(dis(&[0xF23C, 0x4400, 0x3F80, 0x0000], m), ("fmove.s #$3f800000,fp0".into(), 8));
+        assert_eq!(
+            dis(&[0xF23C, 0x4400, 0x3F80, 0x0000], m),
+            ("fmove.s #$3f800000,fp0".into(), 8)
+        );
         assert_eq!(dis(&[0xF200, 0x5C0B], m), ("fmovecr #$b,fp0".into(), 4));
         assert_eq!(dis(&[0xF210, 0x6080], m), ("fmove.l fp1,(a0)".into(), 4));
-        assert_eq!(dis(&[0xF210, 0x6C80 | 0x7C], m), ("fmove.p fp1,(a0){#-4}".into(), 4));
-        assert_eq!(dis(&[0xF200, 0x0430], m), ("fsincos.x fp1,fp0:fp0".into(), 4));
+        assert_eq!(
+            dis(&[0xF210, 0x6C80 | 0x7C], m),
+            ("fmove.p fp1,(a0){#-4}".into(), 4)
+        );
+        assert_eq!(
+            dis(&[0xF200, 0x0430], m),
+            ("fsincos.x fp1,fp0:fp0".into(), 4)
+        );
         assert_eq!(dis(&[0xF200, 0x043A], m), ("ftst.x fp1".into(), 4));
         assert_eq!(dis(&[0xF200, 0x9000], m), ("fmove.l d0,fpcr".into(), 4));
         assert_eq!(dis(&[0xF200, 0xA400], m), ("fmove.l fpiar,d0".into(), 4));
-        assert_eq!(dis(&[0xF227, 0xE003], m), ("fmovem.x fp0-fp1,-(a7)".into(), 4));
-        assert_eq!(dis(&[0xF21F, 0xD0C0], m), ("fmovem.x (a7)+,fp0-fp1".into(), 4));
+        assert_eq!(
+            dis(&[0xF227, 0xE003], m),
+            ("fmovem.x fp0-fp1,-(a7)".into(), 4)
+        );
+        assert_eq!(
+            dis(&[0xF21F, 0xD0C0], m),
+            ("fmovem.x (a7)+,fp0-fp1".into(), 4)
+        );
         assert_eq!(dis(&[0xF281, 0x0010], m), ("fbeq.w $1012".into(), 4));
         assert_eq!(dis(&[0xF280, 0x0000], m), ("fnop".into(), 4));
-        assert_eq!(dis(&[0xF248, 0x000F, 0xFFFC], m), ("fdbt d0,$1000".into(), 6));
+        assert_eq!(
+            dis(&[0xF248, 0x000F, 0xFFFC], m),
+            ("fdbt d0,$1000".into(), 6)
+        );
         assert_eq!(dis(&[0xF250, 0x0001], m), ("fseq (a0)".into(), 4));
         assert_eq!(dis(&[0xF210, 0x0000], Model::M68000).0, "dc.w $f210");
     }
@@ -988,7 +1173,10 @@ mod tests {
         assert_eq!(dis(&[0xF010, 0x6200], m), ("pmove psr,(a0)".into(), 4));
         assert_eq!(dis(&[0xF000, 0x2400], m), ("pflusha".into(), 4));
         assert_eq!(dis(&[0xF010, 0x2015], m), ("ploadw #5,(a0)".into(), 4));
-        assert_eq!(dis(&[0xF011, 0x8000 | 2 << 10 | 0x200 | 0x100 | 0x15], m), ("ptestr #5,(a1),#2,a0".into(), 4));
+        assert_eq!(
+            dis(&[0xF011, 0x8000 | 2 << 10 | 0x200 | 0x100 | 0x15], m),
+            ("ptestr #5,(a1),#2,a0".into(), 4)
+        );
         assert_eq!(dis(&[0xF010, 0x4000], Model::M68020).0, "dc.w $f010");
     }
 }
