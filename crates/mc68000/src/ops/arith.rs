@@ -272,8 +272,9 @@ impl Cpu {
                 Alu::Sub => a.wrapping_sub(q),
             };
             self.set_an(r as usize, v);
-            // SingleStepTests: 8 clocks for .W, 6 for .L (UM Table 8-4 gives 8 for both; the test data wins).
-            return self.prefetch_then_idle(bus, if sz == Sz::L { 2 } else { 4 });
+            // 8 clocks for both sizes: UM Table 8-4, and a Neo Geo BIOS loop timed in FinalBurn Neo. SingleStepTests has 6
+            // for .L (`tests/singlestep-expected.md`, "ADDQ.L and SUBQ.L to an address register").
+            return self.prefetch_then_idle(bus, 4);
         }
         let dst = self.ea(bus, m, r, sz, false)?;
         let d = self.read_loc(bus, dst, sz)?;

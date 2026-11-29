@@ -1,7 +1,7 @@
 # SingleStepTests 68000/v1: the expected failures
 
 `tests/singlestep.rs` runs SingleStepTests/680x0 (commit `e0d5ece`, `68000/v1`; fetched by
-`scripts/fetch_singlesteptests.sh`, never committed). Of 1 000 060 cases, 3 738 fail on purpose. They are listed in
+`scripts/fetch_singlesteptests.sh`, never committed). Of 1 000 060 cases, 4 469 fail on purpose. They are listed in
 `EXPECTED` in that file, per test file and reason; a test fails if any other case fails, or if a listed count changes
 (a listed case that starts passing included). This file gives each reason with its source.
 
@@ -11,6 +11,8 @@
 | `ASR.w` | ASR carry | 1 063 |
 | `ASR.l` | ASR carry | 1 031 |
 | `ASL.b` | bad upstream data | 2 |
+| `ADD.l` | ADDQ.L to an address register | 380 |
+| `SUB.l` | SUBQ.L to an address register | 351 |
 
 ## ASR carry (3 736 cases)
 
@@ -23,6 +25,17 @@ count > size cases disagree; at count == size the data has C = X = 1 too, which 
 `known_disagreement` in `singlestep.rs` accepts exactly this difference (the status register with C and X set
 against the data's value) and nothing else. Reported to the owner 2026-10-19; no real-chip measurement is available
 here to settle it.
+
+## ADDQ.L and SUBQ.L to an address register (731 cases)
+
+`ADDQ.L #<data>,An` and `SUBQ.L #<data>,An` (the `ADD.l` and `SUB.l` files' `Q, An` cases). The test data has 6 clocks; the core takes 8, as the *M68000
+User's Manual* Table 8-4 gives for ADDQ to an address register in both sizes. Measured 2026-11-29 in FinalBurn Neo (a
+Musashi-based 68000) with a Neo Geo program (`machines/snk/scenarios/probes/ramloop.asm` in the retroclawd repository):
+2048 passes of a loop holding `addq.l #2,a0` take 69 lines there, as 8 clocks give, and 64 lines with 6; the Neo Geo
+BIOS's RAM test (that loop) then ends at the reference's frame. Chosen by the owner 2026-11-29; no real-chip
+measurement is available here. SUBQ.L to an address register takes 8 too (the same table row and the same micro-sequence; not measured in the reference).
+`ADDQ.W` to an address register stays at 8 (the data and the table agree; FinalBurn Neo takes 4 there).
+`classify` accepts exactly `clocks 8 want 6` on those opcodes.
 
 ## Bad upstream data (2 cases)
 

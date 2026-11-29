@@ -304,10 +304,15 @@ enum Expected {
     AsrCarry,
     /// Bad test data upstream (https://github.com/SingleStepTests/680x0/issues/4).
     BadUpstream,
+    /// ADDQ.L and SUBQ.L to an address register: the data has 6 clocks, the core 8 (UM Table 8-4; FinalBurn Neo on a Neo
+    /// Geo BIOS loop).
+    QuickLongAn,
 }
 
 /// Every failure the suite is expected to have: file, reason, number of cases.
 const EXPECTED: &[(&str, Expected, usize)] = &[
+    ("ADD.l", Expected::QuickLongAn, 380),
+    ("SUB.l", Expected::QuickLongAn, 351),
     ("ASL.b", Expected::BadUpstream, 2),
     ("ASR.b", Expected::AsrCarry, 1642),
     ("ASR.w", Expected::AsrCarry, 1063),
@@ -322,6 +327,11 @@ fn classify(case: &Case, diff: &str) -> Option<Expected> {
         Some(Expected::BadUpstream)
     } else if known_disagreement(case, diff) {
         Some(Expected::AsrCarry)
+    } else if u16::from_str_radix(&case.name[..4], 16).is_ok_and(|op| op & 0xF0F8 == 0x5088)
+        && diff == format!("clocks 8 want {}", case.length)
+        && case.length == 6
+    {
+        Some(Expected::QuickLongAn)
     } else {
         None
     }
