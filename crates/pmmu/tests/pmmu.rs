@@ -8,7 +8,10 @@ struct Machine {
 
 impl Machine {
     fn new() -> Self {
-        Machine { mem: vec![0; 0x2_0000], mmu: Pmmu::new() }
+        Machine {
+            mem: vec![0; 0x2_0000],
+            mmu: Pmmu::new(),
+        }
     }
     fn put32(&mut self, a: u32, v: u32) {
         self.mem[a as usize..a as usize + 4].copy_from_slice(&v.to_be_bytes());
@@ -91,7 +94,11 @@ fn faults_on_invalid_write_protected_and_out_of_limit() {
     two_level(&mut m);
     assert_eq!(m.translate(0x2000, 5, false), Err(BusFault), "invalid page");
     assert_eq!(m.translate(0x1000, 5, false), Ok(0x6000));
-    assert_eq!(m.translate(0x1000, 5, true), Err(BusFault), "write to a protected page");
+    assert_eq!(
+        m.translate(0x1000, 5, true),
+        Err(BusFault),
+        "write to a protected page"
+    );
     // a limit of 0 on the root allows only index 0
     m.mmu.crp = 0x0000_0002_0000_1000;
     m.mmu.flush_all();
@@ -123,10 +130,18 @@ fn long_descriptors_carry_limits_and_supervisor_only() {
     m.put32(0x2008, 0x0001);
     m.put32(0x200C, 0x9000);
     assert_eq!(m.translate(0x0123, 5, false), Ok(0x8123));
-    assert_eq!(m.translate(0x0123, 1, false), Ok(0x8123), "S bit unset: user allowed");
+    assert_eq!(
+        m.translate(0x0123, 1, false),
+        Ok(0x8123),
+        "S bit unset: user allowed"
+    );
     m.put32(0x2000, 0x8001 | 0x8000);
     m.mmu.flush_all();
-    assert_eq!(m.translate(0x0123, 1, false), Err(BusFault), "supervisor only");
+    assert_eq!(
+        m.translate(0x0123, 1, false),
+        Err(BusFault),
+        "supervisor only"
+    );
     assert_eq!(m.translate(0x1123, 1, false), Ok(0x9123));
     // index 2 exceeds the limit of level B's descriptor (limit 1 held by the pointer in level A)
     assert_eq!(m.translate(0x2000, 5, false), Err(BusFault));
@@ -171,14 +186,16 @@ fn a_program_enables_the_mmu_faults_and_restarts_after_the_handler() {
             0xF038, 0x4C00, 0x0300, // pmove $300.w,crp
             0xF038, 0x4000, 0x0308, // pmove $308.w,tc
             0x23FC, 0x1234, 0x5678, 0x0100, 0x0010, // move.l #$12345678,$01000010
-            0x23FC, 0xAABB, 0xCCDD, 0x0100, 0x1000, // move.l #$aabbccdd,$01001000   (faults, restarts)
+            0x23FC, 0xAABB, 0xCCDD, 0x0100,
+            0x1000, // move.l #$aabbccdd,$01001000   (faults, restarts)
             0x4E72, 0x2700, // stop #$2700
         ],
     );
     m.put_words(
         0x800,
         &[
-            0x23FC, 0x0000, 0x9001, 0x0000, 0x2004, // move.l #$9001,$2004   (map page 1 to $9000)
+            0x23FC, 0x0000, 0x9001, 0x0000,
+            0x2004, // move.l #$9001,$2004   (map page 1 to $9000)
             0x4E73, // rte
         ],
     );
@@ -192,8 +209,16 @@ fn a_program_enables_the_mmu_faults_and_restarts_after_the_handler() {
     }
     assert!(cpu.stopped, "the program ran to STOP (pc {:x})", cpu.pc);
     assert_eq!(m.get32(0x8010), 0x1234_5678, "store through the first page");
-    assert_eq!(m.get32(0x9000), 0xAABB_CCDD, "the faulting store was restarted after the handler");
-    assert_eq!(m.get32(0x2000) & 0x18, 0x18, "descriptor of the first page: used and modified");
+    assert_eq!(
+        m.get32(0x9000),
+        0xAABB_CCDD,
+        "the faulting store was restarted after the handler"
+    );
+    assert_eq!(
+        m.get32(0x2000) & 0x18,
+        0x18,
+        "descriptor of the first page: used and modified"
+    );
 }
 
 #[test]

@@ -2,7 +2,7 @@
 # "68000" isn't a legal Rust identifier, so the crate is "mc68000" -- the
 # directory stays `crates/core/68000`, like `crates/core/6502` / `mos6502`.
 name = "rc-mc68000"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/elpapimango/retroclawd-core"
