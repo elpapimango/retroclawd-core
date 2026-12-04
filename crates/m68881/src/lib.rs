@@ -35,7 +35,7 @@ pub enum Variant {
     Mc68882,
     /// The 68040's built-in FPU: the 68882's instruction set plus the opmodes that round the result to single or double
     /// precision whatever FPCR says (`FSADD`, `FDADD`, `FSMOVE`...), and a four-byte idle frame. The reference (PUAE's
-    /// 68040) executes the transcendental functions too, where the silicon leaves them to a software package.
+    /// 68040) executes the transcendental functions too, where the silicon leaves them to a software package (set `Fpu::strict` for the silicon's behaviour).
     Mc68040,
 }
 
@@ -81,6 +81,10 @@ pub struct Fpu {
     pub fpsr: u32,
     pub fpiar: u32,
     pub variant: Variant,
+    /// The 68040 as the silicon is: an instruction the chip leaves to the Motorola software package (the transcendental functions,
+    /// FMOVECR, FMOD/FREM/FSCALE/FGETEXP/FGETMAN/FSGLMUL/FSGLDIV, FDBcc, FScc, FTRAPcc, packed decimal operands) is not executed:
+    /// `execute` answers `NotPresent` and the CPU takes the line F frame. Off by default (the reference runs everything).
+    pub strict: bool,
     /// False until the first instruction after a reset: FSAVE then writes a null frame.
     used: bool,
 }
@@ -99,6 +103,7 @@ impl Fpu {
             fpsr: 0,
             fpiar: 0,
             variant,
+            strict: false,
             used: false,
         }
     }
@@ -147,12 +152,18 @@ impl Fpu {
         match (opcode >> 6) & 7 {
             0 => {
                 let ext = cpu.fetch16(bus).map_err(|_| Fail::Fault)?;
+                if self.leaves_to_software(0, ext) {
+                    return Err(Fail::Line);
+                }
                 self.used = true;
                 self.fpiar = insn_pc;
                 self.general(cpu, bus, mode, reg, ext)
             }
             1 => {
                 let ext = cpu.fetch16(bus).map_err(|_| Fail::Fault)?;
+                if self.leaves_to_software(1, ext) {
+                    return Err(Fail::Line);
+                }
                 self.used = true;
                 self.fpiar = insn_pc;
                 self.scc_family(cpu, bus, mode, reg, ext)
@@ -183,6 +194,32 @@ impl Fpu {
                 }
                 self.frestore(cpu, bus, mode, reg)
             }
+        }
+    }
+
+    /// Whether a strict 68040 sends this instruction (type 0 general, type 1 FDBcc/FScc/FTRAPcc, with its extension word) to
+    /// the software package: see [`Fpu::strict`].
+    fn leaves_to_software(&self, ty: u16, ext: u16) -> bool {
+        if !self.strict || self.variant != Variant::Mc68040 {
+            return false;
+        }
+        if ty == 1 {
+            return true;
+        }
+        const OPS: [u16; 28] = [
+            0x00, 0x01, 0x03, 0x04, 0x18, 0x1A, 0x20, 0x22, 0x23, 0x28, 0x38, 0x3A, 0x40, 0x41,
+            0x44, 0x45, 0x58, 0x5A, 0x5C, 0x5E, 0x60, 0x62, 0x63, 0x64, 0x66, 0x67, 0x68, 0x6C,
+        ];
+        let packed = |f: u16| f == 3 || f == 7;
+        match ext >> 13 {
+            0b000 | 0b010 => {
+                if ext & 0xFC00 == 0x5C00 {
+                    return true;
+                }
+                (ext & 0x4000 != 0 && packed((ext >> 10) & 7)) || !OPS.contains(&(ext & 0x7F))
+            }
+            0b011 => packed((ext >> 10) & 7),
+            _ => false,
         }
     }
 
