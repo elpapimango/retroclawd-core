@@ -288,7 +288,7 @@ fn ptest<B: Bus + HasMmu040>(bus: &mut B, addr: u32, sup: bool, instr: bool) -> 
         return 0;
     }
     if bus.mmu040().transparent(addr, sup, instr).is_some() {
-        return (addr & 0xFFFF_F000) | MMUSR_T;
+        return MMUSR_T | MMUSR_R;
     }
     let cached = {
         let m = bus.mmu040();

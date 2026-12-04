@@ -195,6 +195,9 @@ pub struct Cpu {
     #[serde(skip)]
     pub(crate) fault: Option<(u32, bool)>,
     #[serde(skip)]
+    /// The data and size of the last write started (the 68040's access fault frame holds them).
+    pub(crate) last_write: (u32, u8),
+    #[serde(skip)]
     snapshot: Option<Snapshot>,
 }
 
@@ -238,6 +241,7 @@ impl Cpu {
             trace_pending: false,
             clocks: 0,
             fault: None,
+            last_write: (0, 1),
             snapshot: None,
         }
     }
@@ -372,6 +376,7 @@ impl Cpu {
         fc: u8,
     ) -> Result<(), Exc> {
         self.clocks += 4;
+        self.last_write = (value, size.bytes() as u8);
         if size == Size::B {
             let p = self.tr(bus, addr, fc, true)?;
             bus.write(p, size, value & 0xFF, fc);
@@ -475,7 +480,7 @@ impl Cpu {
     // ---- exceptions ----
 
     /// Reads a vector through the vector base register.
-    fn vector_address<B: Bus>(&mut self, bus: &mut B, vector: u8) -> u32 {
+    pub(crate) fn vector_address<B: Bus>(&mut self, bus: &mut B, vector: u8) -> u32 {
         let addr = self.vbr.wrapping_add(vector as u32 * 4);
         let fc = if self.supervisor() { 5 } else { 1 };
         let _ = fc;
@@ -589,6 +594,7 @@ impl Cpu {
     /// instruction, and the bus error vector. `RTE` restarts the instruction.
     fn bus_error<B: Bus>(&mut self, bus: &mut B, addr: u32, write: bool, fc: u8) {
         self.fault = Some((addr, write));
+        let after = self.sr;
         if let Some(s) = self.snapshot.take() {
             self.d = s.d;
             self.a = s.a;
@@ -597,10 +603,16 @@ impl Cpu {
             self.isp = s.isp;
             self.msp = s.msp;
         }
-        let old = self.enter_supervisor();
-        let pc = self.insn_pc;
+        let mut old = self.enter_supervisor();
+        let mut pc = self.insn_pc;
         if self.model == Model::M68040 {
-            // Format 7: 30 words. The effective address and the fault address are the faulting address; SSW: ATC fault
+            // As the reference shows (probe p22): a refused write is posted, so the instruction completes: the flags it set
+            // and the address of the next instruction are stacked, and the write sits in write-back buffer 3.
+            if write {
+                pc = self.pc;
+                old = (old & !0x1F) | (after & 0x1F);
+            }
+            // Format 7: 30 words. The fault address is the faulting address and the effective address field stays zero (the reference's); SSW: ATC fault
             // (bit 10), read (bit 8), the function code in TM (bits 2-0). The write-back words stay zero.
             let ssw: u16 = 0x0400 | if write { 0 } else { 0x0100 } | (fc as u16 & 7);
             let mut w = [0u16; 30];
@@ -608,11 +620,22 @@ impl Cpu {
             w[1] = (pc >> 16) as u16;
             w[2] = pc as u16;
             w[3] = 0x7000 | 2 << 2;
-            w[4] = (addr >> 16) as u16;
-            w[5] = addr as u16;
             w[6] = ssw;
             w[10] = (addr >> 16) as u16;
             w[11] = addr as u16;
+            w[12] = (addr >> 16) as u16;
+            w[13] = addr as u16;
+            if write {
+                let (v, size) = self.last_write;
+                let sz: u16 = match size {
+                    1 => 0x20,
+                    2 => 0x40,
+                    _ => 0,
+                };
+                w[7] = 0x80 | sz | (fc as u16 & 7);
+                w[14] = (v >> 16) as u16;
+                w[15] = v as u16;
+            }
             let r = (|| -> Result<(), Exc> {
                 for i in (0..30).rev() {
                     self.push_word(bus, w[i])?;
