@@ -33,6 +33,10 @@ pub enum Variant {
     #[default]
     Mc68881,
     Mc68882,
+    /// The 68040's built-in FPU: the 68882's instruction set plus the opmodes that round the result to single or double
+    /// precision whatever FPCR says (`FSADD`, `FDADD`, `FSMOVE`...), and a four-byte idle frame. The reference (PUAE's
+    /// 68040) executes the transcendental functions too, where the silicon leaves them to a software package.
+    Mc68040,
 }
 
 // FPSR bits
@@ -561,6 +565,7 @@ impl Fpu {
         let (size, version) = match self.variant {
             Variant::Mc68881 => (0x18u32, 0x1Fu32),
             Variant::Mc68882 => (0x38, 0x1F),
+            Variant::Mc68040 => (0x00, 0x41),
         };
         let total = if self.used { 4 + size } else { 4 };
         if mode == 0 || mode == 1 || mode == 3 || (mode == 7 && reg >= 2) {
@@ -688,7 +693,32 @@ impl Fpu {
     }
 
     fn arith(&mut self, op: u16, src: Ext, dst: usize) -> R {
-        let prec = self.precision();
+        let mut prec = self.precision();
+        let mut op = op;
+        if op & 0x40 != 0 {
+            // the 68040's FS*/FD* forms: the base operation and the precision they force
+            let (base, p) = match (self.variant, op) {
+                (Variant::Mc68040, 0x40) => (0x00, Precision::Single),
+                (Variant::Mc68040, 0x44) => (0x00, Precision::Double),
+                (Variant::Mc68040, 0x41) => (0x04, Precision::Single),
+                (Variant::Mc68040, 0x45) => (0x04, Precision::Double),
+                (Variant::Mc68040, 0x58) => (0x18, Precision::Single),
+                (Variant::Mc68040, 0x5C) => (0x18, Precision::Double),
+                (Variant::Mc68040, 0x5A) => (0x1A, Precision::Single),
+                (Variant::Mc68040, 0x5E) => (0x1A, Precision::Double),
+                (Variant::Mc68040, 0x60) => (0x20, Precision::Single),
+                (Variant::Mc68040, 0x64) => (0x20, Precision::Double),
+                (Variant::Mc68040, 0x62) => (0x22, Precision::Single),
+                (Variant::Mc68040, 0x66) => (0x22, Precision::Double),
+                (Variant::Mc68040, 0x63) => (0x23, Precision::Single),
+                (Variant::Mc68040, 0x67) => (0x23, Precision::Double),
+                (Variant::Mc68040, 0x68) => (0x28, Precision::Single),
+                (Variant::Mc68040, 0x6C) => (0x28, Precision::Double),
+                _ => return Err(Fail::Line),
+            };
+            op = base;
+            prec = p;
+        }
         let mode = self.rounding();
         let mut st = Status::default();
         let d = self.fp[dst];
