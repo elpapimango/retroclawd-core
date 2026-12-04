@@ -1,11 +1,15 @@
-//! A Motorola 68000, 68010, 68020 or 68030 integer unit, instruction-exact.
+//! A Motorola 68000, 68008, 68010, 68020, 68030 or 68040 integer unit, instruction-exact.
 //!
-//! One core for the whole family (`Model`): the 68000 instruction set; from the 68010 `MOVEC`, `MOVES`, `RTD`, `BKPT`,
+//! One core for the whole 68k family (`Model`): the 68000 instruction set (the 68008 is the same set on an 8-bit data bus: every
+//! word or long access reaches `Bus` as byte accesses, `Cpu::address_mask` is its 22 address lines); from the 68010 `MOVEC`, `MOVES`, `RTD`, `BKPT`,
 //! `MOVE from CCR` and the vector base register; from the 68020 the 32-bit address space with unaligned access,
 //! the full-format index modes (scaled index, base and outer displacements, memory indirection), bit fields, `CAS`,
 //! `CAS2`, `CHK2`/`CMP2`, `PACK`/`UNPK`, `TRAPcc`, `LINK.L`, `EXTB`, 32-bit multiply and divide, `RTM`/`CALLM` (68020
-//! only), the master stack pointer and the cache control registers. The floating point unit and the PMMU are
-//! coprocessors (`Coprocessor`).
+//! only), the master stack pointer and the cache control registers. The 68040 keeps the 68030's integer instructions (except
+//! `CALLM`/`RTM`, and `CAAR` is gone) and adds `MOVE16`, `CINV`/`CPUSH`, `PFLUSH`/`PTEST`, the `MOVEC` registers TC, ITT0/1,
+//! DTT0/1, URP, SRP and MMUSR, and the format 7 access fault frame. The floating point unit (`rc-m68881`, including the 68040's
+//! built-in one) and the memory management units (`rc-pmmu` for the 68030, `rc-mmu040` for the 68040) are coprocessors and
+//! translation hooks on `Bus`.
 //!
 //! What is exact: registers, flags, memory results and exceptions of every instruction (the 68000 mode is checked
 //! against `rc-mc68000` on random programs). What is not modelled: the prefetch queue and cycle timing (`step` returns an estimate

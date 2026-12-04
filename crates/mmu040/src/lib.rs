@@ -131,10 +131,10 @@ impl Mmu040 {
 
     fn remember(&mut self, e: Entry) {
         let same = self.atc.iter().filter(|x| x.instr == e.instr).count();
-        if same >= ATC_SIZE {
-            if let Some(i) = self.atc.iter().position(|x| x.instr == e.instr) {
-                self.atc.remove(i);
-            }
+        if same >= ATC_SIZE
+            && let Some(i) = self.atc.iter().position(|x| x.instr == e.instr)
+        {
+            self.atc.remove(i);
         }
         self.atc.push(e);
     }
