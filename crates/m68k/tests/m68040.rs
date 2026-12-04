@@ -172,9 +172,9 @@ fn cache_and_mmu_instructions_run_in_supervisor_mode_and_trap_in_user_mode() {
         ("cpusha bc", 0xF4F8),
         ("cinvl dc,(a0)", 0xF448),
         ("cpushl dc,(a0)", 0xF468),
-        ("pflushn (a0)", 0xF508),
-        ("pflush (a0)", 0xF510),
-        ("pflushan", 0xF518),
+        ("pflush (a0)", 0xF508),
+        ("pflushan", 0xF510),
+        ("pflusha", 0xF518),
         ("ptestr (a0)", 0xF568),
         ("ptestw (a0)", 0xF548),
     ] {
