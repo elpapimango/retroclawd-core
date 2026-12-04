@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Model {
     M68000,
+    /// The 68000 instruction set on an 8-bit data bus: every word or long access is made of byte cycles.
+    M68008,
     M68010,
     M68020,
     M68030,
@@ -138,6 +140,9 @@ pub struct Cpu {
     pub pc: u32,
     pub(crate) sr: u16,
     pub model: Model,
+    /// The address lines that exist: every access address is ANDed with it (the 68008: 22 lines, `0x3F_FFFF`; the 48-pin
+    /// package has 20, `0xF_FFFF`). `0xFFFF_FFFF` for the other models.
+    pub address_mask: u32,
     /// The stack pointers not in use.
     pub usp: u32,
     pub isp: u32,
@@ -183,6 +188,7 @@ impl Cpu {
             pc: 0,
             sr: SR_S | SR_I,
             model,
+            address_mask: if model == Model::M68008 { 0x3F_FFFF } else { 0xFFFF_FFFF },
             usp: 0,
             isp: 0,
             msp: 0,
@@ -270,8 +276,9 @@ impl Cpu {
 
     // ---- memory ----
 
-    fn tr<B: Bus>(bus: &mut B, addr: u32, fc: u8, write: bool) -> Result<u32, Exc> {
+    fn tr<B: Bus>(&self, bus: &mut B, addr: u32, fc: u8, write: bool) -> Result<u32, Exc> {
         bus.translate(addr, fc, write)
+            .map(|p| p & self.address_mask)
             .map_err(|_| Exc::BusError { addr, write, fc })
     }
 
@@ -284,8 +291,19 @@ impl Cpu {
     ) -> Result<u32, Exc> {
         self.clocks += 4;
         if size == Size::B {
-            let p = Self::tr(bus, addr, fc, false)?;
+            let p = self.tr(bus, addr, fc, false)?;
             return Ok(bus.read(p, size, fc) & 0xFF);
+        }
+        if self.model == Model::M68008 {
+            // An 8-bit bus: the high byte first, four clocks each (no address error: there is no odd boundary).
+            let n = size.bytes();
+            let mut v = 0u32;
+            for i in 0..n {
+                let p = self.tr(bus, addr.wrapping_add(i), fc, false)?;
+                v = v << 8 | bus.read(p, Size::B, fc) & 0xFF;
+            }
+            self.clocks += 4 * (n - 1);
+            return Ok(v);
         }
         if addr & 1 != 0 {
             if !self.model.at_least_020() {
@@ -296,7 +314,7 @@ impl Cpu {
             let mut v = 0u32;
             for i in 0..n {
                 let a = addr.wrapping_add(i);
-                let p = Self::tr(bus, a, fc, false)?;
+                let p = self.tr(bus, a, fc, false)?;
                 v = v << 8 | bus.read(p, Size::B, fc) & 0xFF;
             }
             return Ok(v);
@@ -304,14 +322,14 @@ impl Cpu {
         if size == Size::L && (addr & 2 != 0 || !self.model.at_least_020()) {
             let a2 = addr.wrapping_add(2);
             let (p1, p2) = (
-                Self::tr(bus, addr, fc, false)?,
-                Self::tr(bus, a2, fc, false)?,
+                self.tr(bus, addr, fc, false)?,
+                self.tr(bus, a2, fc, false)?,
             );
             let hi = bus.read(p1, Size::W, fc) & 0xFFFF;
             let lo = bus.read(p2, Size::W, fc) & 0xFFFF;
             return Ok(hi << 16 | lo);
         }
-        let p = Self::tr(bus, addr, fc, false)?;
+        let p = self.tr(bus, addr, fc, false)?;
         Ok(bus.read(p, size, fc) & size.mask())
     }
 
@@ -325,8 +343,17 @@ impl Cpu {
     ) -> Result<(), Exc> {
         self.clocks += 4;
         if size == Size::B {
-            let p = Self::tr(bus, addr, fc, true)?;
+            let p = self.tr(bus, addr, fc, true)?;
             bus.write(p, size, value & 0xFF, fc);
+            return Ok(());
+        }
+        if self.model == Model::M68008 {
+            let n = size.bytes();
+            for i in 0..n {
+                let p = self.tr(bus, addr.wrapping_add(i), fc, true)?;
+                bus.write(p, Size::B, (value >> (8 * (n - 1 - i))) & 0xFF, fc);
+            }
+            self.clocks += 4 * (n - 1);
             return Ok(());
         }
         if addr & 1 != 0 {
@@ -337,19 +364,19 @@ impl Cpu {
             for i in 0..n {
                 let shift = 8 * (n - 1 - i);
                 let a = addr.wrapping_add(i);
-                let p = Self::tr(bus, a, fc, true)?;
+                let p = self.tr(bus, a, fc, true)?;
                 bus.write(p, Size::B, (value >> shift) & 0xFF, fc);
             }
             return Ok(());
         }
         if size == Size::L && (addr & 2 != 0 || !self.model.at_least_020()) {
             let a2 = addr.wrapping_add(2);
-            let (p1, p2) = (Self::tr(bus, addr, fc, true)?, Self::tr(bus, a2, fc, true)?);
+            let (p1, p2) = (self.tr(bus, addr, fc, true)?, self.tr(bus, a2, fc, true)?);
             bus.write(p1, Size::W, value >> 16, fc);
             bus.write(p2, Size::W, value & 0xFFFF, fc);
             return Ok(());
         }
-        let p = Self::tr(bus, addr, fc, true)?;
+        let p = self.tr(bus, addr, fc, true)?;
         bus.write(p, size, value & size.mask(), fc);
         Ok(())
     }
