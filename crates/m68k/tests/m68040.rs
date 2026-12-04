@@ -160,3 +160,63 @@ fn cache_and_mmu_instructions_run_in_supervisor_mode_and_trap_in_user_mode() {
         assert_eq!((cpu.pc - 0x2000) / 16, 8, "{name} in user mode is a privilege violation");
     }
 }
+
+/// A RAM whose `translate` refuses the first access to $5000-$5FFF and records the 040 hooks.
+struct Faulty {
+    ram: Ram,
+    refuse: bool,
+    ops: Vec<u16>,
+    reg_writes: u32,
+}
+
+impl Bus for Faulty {
+    fn read(&mut self, a: u32, s: Size, fc: u8) -> u32 {
+        self.ram.read(a, s, fc)
+    }
+    fn write(&mut self, a: u32, s: Size, v: u32, fc: u8) {
+        self.ram.write(a, s, v, fc)
+    }
+    fn translate(&mut self, addr: u32, _fc: u8, _write: bool) -> Result<u32, m68k::BusFault> {
+        if self.refuse && (0x5000..0x6000).contains(&addr) {
+            self.refuse = false;
+            return Err(m68k::BusFault);
+        }
+        Ok(addr)
+    }
+    fn mmu_op040(&mut self, _cpu: &mut Cpu, op: u16) {
+        self.ops.push(op);
+    }
+    fn mmu_regs040(&mut self, _regs: &m68k::Regs040) {
+        self.reg_writes += 1;
+    }
+}
+
+#[test]
+fn an_access_fault_stacks_a_format_7_frame_and_rte_restarts_the_instruction() {
+    // MOVE.L $5000.L,D0 faults once; the handler at vector 2 does RTE, the retry succeeds
+    let (mut cpu, ram) = machine(&[0x2039, 0x0000, 0x5000, 0x7001]);
+    let mut b = Faulty { ram, refuse: true, ops: vec![], reg_writes: 0 };
+    b.ram.0[0x5000..0x5004].copy_from_slice(&0x1234_5678u32.to_be_bytes());
+    b.ram.0[0x2020..0x2022].copy_from_slice(&0x4E73u16.to_be_bytes()); // RTE at the bus error handler (vector 2)
+    cpu.step(&mut b);
+    assert_eq!(cpu.pc, 0x2020, "bus error vector");
+    assert_eq!(cpu.a[7], 0x8000 - 60, "a format 7 frame is 30 words");
+    let fmt = u16::from_be_bytes([b.ram.0[cpu.a[7] as usize + 6], b.ram.0[cpu.a[7] as usize + 7]]);
+    assert_eq!(fmt, 0x7000 | 2 << 2);
+    cpu.step(&mut b); // RTE
+    assert_eq!((cpu.pc, cpu.a[7]), (0x1000, 0x8000));
+    cpu.step(&mut b); // the instruction again
+    assert_eq!(cpu.d[0], 0x1234_5678);
+}
+
+#[test]
+fn pflush_ptest_and_movec_reach_the_bus_hooks() {
+    // PFLUSHA ; PTESTR (A0) ; MOVEC D0,URP
+    let (mut cpu, ram) = machine(&[0xF518, 0xF568, 0x4E7B, 0x0806]);
+    let mut b = Faulty { ram, refuse: false, ops: vec![], reg_writes: 0 };
+    for _ in 0..3 {
+        cpu.step(&mut b);
+    }
+    assert_eq!(b.ops, [0xF518, 0xF568]);
+    assert_eq!(b.reg_writes, 1);
+}

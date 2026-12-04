@@ -97,7 +97,13 @@ impl Cpu {
                     // PFLUSH family ($F500-$F51F) and PTEST ($F548-$F54F, $F568-$F56F)
                     matches!(op & 0xFFF8, 0xF500 | 0xF508 | 0xF510 | 0xF518 | 0xF548 | 0xF568)
                 };
-                if ok { Ok(()) } else { Err(self.trap_exc(11, true, false)) }
+                if !ok {
+                    return Err(self.trap_exc(11, true, false));
+                }
+                if op >> 8 == 0xF5 {
+                    bus.mmu_op040(self, op);
+                }
+                Ok(())
             }
             _ => {
                 // MOVE16: $F600-$F61F with an absolute address, $F620 with the second pointer in the extension word
@@ -828,10 +834,13 @@ impl Cpu {
                 0 => 0,
                 1 if self.model.at_least_020() => 0,
                 2 if self.model.at_least_020() => 4,
+                3 | 7 if self.model == crate::cpu::Model::M68040 => {
+                    if fw >> 12 == 3 { 4 } else { 52 }
+                }
                 8 if self.model == crate::cpu::Model::M68010 => 50,
                 9 if self.model.at_least_020() => 12,
                 0xA if self.model.at_least_020() => 24,
-                0xB if self.model.at_least_020() => 84,
+                0xB if self.model.at_least_020() && self.model != crate::cpu::Model::M68040 => 84,
                 _ => {
                     // format error: restore the stack and take vector 14
                     self.a[7] = self.a[7].wrapping_sub(8);
@@ -900,14 +909,20 @@ impl Cpu {
                 0x001 => self.dfc = (v & 7) as u8,
                 0x800 => self.usp = v,
                 0x801 => self.vbr = v,
-                0x003 if m040 => self.regs040.tc = v & 0xC000,
-                0x004 if m040 => self.regs040.itt0 = v,
-                0x005 if m040 => self.regs040.itt1 = v,
-                0x006 if m040 => self.regs040.dtt0 = v,
-                0x007 if m040 => self.regs040.dtt1 = v,
-                0x805 if m040 => self.regs040.mmusr = v,
-                0x806 if m040 => self.regs040.urp = v,
-                0x807 if m040 => self.regs040.srp = v,
+                0x003 | 0x004 | 0x005 | 0x006 | 0x007 | 0x805 | 0x806 | 0x807 if m040 => {
+                    let r = &mut self.regs040;
+                    match code {
+                        0x003 => r.tc = v & 0xC000,
+                        0x004 => r.itt0 = v,
+                        0x005 => r.itt1 = v,
+                        0x006 => r.dtt0 = v,
+                        0x007 => r.dtt1 = v,
+                        0x805 => r.mmusr = v,
+                        0x806 => r.urp = v,
+                        _ => r.srp = v,
+                    }
+                    bus.mmu_regs040(&self.regs040);
+                }
                 0x002 if m020 => {
                     self.cacr = v & match self.model {
                         crate::cpu::Model::M68040 => 0x8000_8000,

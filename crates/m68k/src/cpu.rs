@@ -104,6 +104,11 @@ pub trait Bus {
     fn translate(&mut self, addr: u32, _fc: u8, _write: bool) -> Result<u32, BusFault> {
         Ok(addr)
     }
+    /// The 68040's `PFLUSH` and `PTEST` (`op` is the instruction word; the address register is `cpu.a[op & 7]`, the
+    /// function code `cpu.dfc`). `PTEST` leaves its result in `cpu.regs040.mmusr`. Called after the privilege check.
+    fn mmu_op040(&mut self, _cpu: &mut Cpu, _op: u16) {}
+    /// A `MOVEC` wrote one of the 68040's MMU registers (TC, ITT0/1, DTT0/1, URP, SRP, MMUSR): the new set.
+    fn mmu_regs040(&mut self, _regs: &Regs040) {}
 }
 
 /// The access was refused by the address translation (see `Bus::translate`).
@@ -593,6 +598,33 @@ impl Cpu {
         }
         let old = self.enter_supervisor();
         let pc = self.insn_pc;
+        if self.model == Model::M68040 {
+            // Format 7: 30 words. The effective address and the fault address are the faulting address; SSW: ATC fault
+            // (bit 10), read (bit 8), the function code in TM (bits 2-0). The write-back words stay zero.
+            let ssw: u16 = 0x0400 | if write { 0 } else { 0x0100 } | (fc as u16 & 7);
+            let mut w = [0u16; 30];
+            w[0] = old;
+            w[1] = (pc >> 16) as u16;
+            w[2] = pc as u16;
+            w[3] = 0x7000 | 2 << 2;
+            w[4] = (addr >> 16) as u16;
+            w[5] = addr as u16;
+            w[6] = ssw;
+            w[10] = (addr >> 16) as u16;
+            w[11] = addr as u16;
+            let r = (|| -> Result<(), Exc> {
+                for i in (0..30).rev() {
+                    self.push_word(bus, w[i])?;
+                }
+                Ok(())
+            })();
+            if r.is_err() {
+                self.halted = true;
+                return;
+            }
+            self.pc = self.vector_address(bus, 2);
+            return;
+        }
         let ssw: u16 = 0x0100 | if write { 0 } else { 0x40 } | (fc as u16 & 7);
         let mut w = [0u16; 46];
         w[0] = old;
