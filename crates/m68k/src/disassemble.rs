@@ -46,6 +46,16 @@ fn s16(v: u32) -> i32 {
     v as u16 as i16 as i32
 }
 
+/// A displacement of the full extension format: a long that would fit a word says so (`.l`), so that assembling it again
+/// picks the same size.
+fn long_disp(v: i32) -> String {
+    if (-0x8000..0x8000).contains(&v) {
+        format!("{}.l", shex(v))
+    } else {
+        shex(v)
+    }
+}
+
 fn shex(v: i32) -> String {
     if v < 0 {
         format!("-${:x}", v.unsigned_abs())
@@ -95,11 +105,26 @@ fn indexed(r: &mut Rd, base: &str, model: Model) -> Option<String> {
         return None;
     }
     let (bs, is) = (ext & 0x80 != 0, ext & 0x40 != 0);
+    // A base displacement from the PC is shown as the address it points at; the `.l` marks a long one that would fit a word.
     let bd = match (ext >> 4) & 3 {
         0 => return None,
         1 => None,
-        2 => Some(shex(s16(r.word()?))),
-        _ => Some(shex(r.long()? as i32)),
+        n => {
+            let (v, long) = if n == 2 {
+                (s16(r.word()?), false)
+            } else {
+                (r.long()? as i32, true)
+            };
+            let marked = long && (-0x8000..0x8000).contains(&v);
+            Some(if base == "pc" && !bs {
+                let target = pc_at.wrapping_add(v as u32);
+                format!("${target:x}{}", if marked { ".l" } else { "" })
+            } else if marked {
+                format!("{}.l", shex(v))
+            } else {
+                shex(v)
+            })
+        }
     };
     let iis = ext & 7;
     if (is && iis & 4 != 0) || (!is && iis == 4) {
@@ -107,13 +132,13 @@ fn indexed(r: &mut Rd, base: &str, model: Model) -> Option<String> {
     }
     let od = match iis & 3 {
         2 => Some(shex(s16(r.word()?))),
-        3 => Some(shex(r.long()? as i32)),
+        3 => Some(long_disp(r.long()? as i32)),
         _ => None,
     };
     let basename = match (bs, base) {
         (false, b) => b.to_string(),
         (true, "pc") => "zpc".into(),
-        (true, _) => "zan".into(),
+        (true, b) => format!("z{b}"),
     };
     let mut inner: Vec<String> = bd.into_iter().collect();
     inner.push(basename);
@@ -287,9 +312,15 @@ fn instruction(r: &mut Rd, op: u32, model: Model) -> Option<String> {
                 0xFF if m20 => (r.long()? as i32, ".l"),
                 d => (s8(d), ".s"),
             };
+            let target = base.wrapping_add(disp as u32);
+            // a 32-bit displacement reaches the whole address space
             format!(
                 "{name}{size} ${:x}",
-                base.wrapping_add(disp as u32) & 0xFF_FFFF
+                if size == ".l" {
+                    target
+                } else {
+                    target & 0xFF_FFFF
+                }
             )
         }
         7 => {
@@ -1173,6 +1204,29 @@ mod tests {
             checked += 1;
         }
         assert!(checked > 40000, "{checked}");
+    }
+
+    #[test]
+    fn full_format_text_names_everything_that_assembling_it_again_needs() {
+        let m = Model::M68020;
+        // lea (bd,za0,d0.w),a1 with a word bd: the suppressed register is named
+        assert_eq!(
+            dis(&[0x43F0, 0x01A0, 0x1000], m),
+            ("lea ($1000,za0,d0.w),a1".into(), 6)
+        );
+        // a long base displacement that would fit a word says so
+        assert_eq!(
+            dis(&[0x43F0, 0x0170, 0x0000, 0x0010], m),
+            ("lea ($10.l,a0),a1".into(), 8)
+        );
+        // from the PC the displacement is the address it points at (the extension word is at $1002)
+        assert_eq!(
+            dis(&[0x43FB, 0x0170, 0x0000, 0x0010], m),
+            ("lea ($1012.l,pc),a1".into(), 8)
+        );
+        // a 32-bit branch is shown whole
+        let (t, _) = disassemble(&[0x60, 0xFF, 0x12, 0x21, 0xF8, 0x4D], 0x2000, m);
+        assert_eq!(t, "bra.l $1222184f");
     }
 
     #[test]
