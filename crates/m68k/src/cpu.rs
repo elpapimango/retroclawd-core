@@ -10,6 +10,9 @@ pub enum Model {
     M68010,
     M68020,
     M68030,
+    /// The 68040: the 68030's integer unit with its own MMU and cache registers and instructions (`Regs040`), the FPU
+    /// built in (as a coprocessor) and no PMMU coprocessor instructions.
+    M68040,
 }
 
 impl Model {
@@ -18,6 +21,9 @@ impl Model {
     }
     pub fn at_least_020(self) -> bool {
         self >= Model::M68020
+    }
+    pub fn at_least_030(self) -> bool {
+        self >= Model::M68030
     }
 }
 
@@ -132,6 +138,20 @@ pub(crate) enum Exc {
     Stop,
 }
 
+/// The 68040's `MOVEC` registers other than CACR: the translation control, the four transparent translation registers, the
+/// MMU status register and the user and supervisor root pointers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Regs040 {
+    pub tc: u32,
+    pub itt0: u32,
+    pub itt1: u32,
+    pub dtt0: u32,
+    pub dtt1: u32,
+    pub mmusr: u32,
+    pub urp: u32,
+    pub srp: u32,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Cpu {
     pub d: [u32; 8],
@@ -152,6 +172,9 @@ pub struct Cpu {
     pub dfc: u8,
     pub cacr: u32,
     pub caar: u32,
+    /// The 68040's MMU registers (written and read by `MOVEC`; the translation itself is the machine's, see `Bus::translate`).
+    #[serde(default)]
+    pub regs040: Regs040,
     /// The interrupt priority level on the pins (set by the machine).
     pub ipl: u8,
     nmi_seen: bool,
@@ -197,6 +220,7 @@ impl Cpu {
             dfc: 0,
             cacr: 0,
             caar: 0,
+            regs040: Regs040::default(),
             ipl: 0,
             nmi_seen: false,
             stopped: false,
@@ -635,7 +659,7 @@ impl Cpu {
         }
         self.insn_pc = self.pc;
         // the 68030's PMMU can refuse an access half way through an instruction: remember the registers
-        self.snapshot = if self.model == Model::M68030 {
+        self.snapshot = if self.model.at_least_030() {
             Some(Snapshot {
                 d: self.d,
                 a: self.a,
