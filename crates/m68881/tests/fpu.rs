@@ -308,3 +308,30 @@ fn the_rounding_precision_opmodes_are_the_68040s_alone() {
     run(&mut cpu, &mut sys, 1);
     assert_eq!(cpu.pc, 0x2000 + 16 * 11);
 }
+
+/// A strict 68040 leaves the transcendental functions, FMOVECR, FDBcc/FScc/FTRAPcc and packed decimal to the software
+/// package (the CPU then stacks the line F frame, vector 11); the plain arithmetic and the 040's own FS*/FD* forms run.
+#[test]
+fn a_strict_040_traps_what_the_silicon_leaves_to_software() {
+    let cases: &[(&str, &[u16], bool)] = &[
+        ("fsinh fp0,fp1", &[0xF200, 0x0482], true),
+        ("fmovecr #0,fp0", &[0xF200, 0x5C00], true),
+        ("fdbra d0,*", &[0xF248, 0x0000, 0xFFFE], true),
+        ("fseq d0", &[0xF240, 0x0001], true),
+        ("fmove.p fp0,(a0){#2}", &[0xF210, 0x6C02], true),
+        ("fadd fp0,fp1", &[0xF200, 0x0422], false),
+        ("fmove fp0,fp1", &[0xF200, 0x0480], false),
+        ("fsadd fp0,fp1", &[0xF200, 0x0462 | 0x0000], false),
+        ("fsqrt fp0,fp1", &[0xF200, 0x0484], false),
+    ];
+    for strict in [false, true] {
+        for (name, w, trapped) in cases {
+            let (mut cpu, mut sys) = machine040(w);
+            sys.fpu.strict = strict;
+            cpu.a[0] = 0x3000;
+            run(&mut cpu, &mut sys, 1);
+            let went_to_11 = cpu.pc == 0x2000 + 16 * 11;
+            assert_eq!(went_to_11, strict && *trapped, "{name}, strict {strict}");
+        }
+    }
+}
