@@ -75,11 +75,46 @@ impl Cpu {
                 let id = ((op >> 9) & 7) as u8;
                 match bus.coprocessor(self, id, op) {
                     CoprocessorResult::Done => Ok(()),
+                    CoprocessorResult::NotPresent
+                        if self.model == crate::cpu::Model::M68040 && id == 1 =>
+                    {
+                        self.fpu_absent_040(bus, op)?;
+                        Err(Exc::Stop)
+                    }
                     CoprocessorResult::NotPresent => Err(self.trap_exc(11, true, false)),
                     CoprocessorResult::Exception(v) => Err(self.trap_exc(v, true, true)),
                 }
             }
         }
+    }
+
+    /// An FPU instruction on a 68040 with no FPU: vector 11 with the format 4 frame the reference stacks (16 bytes: SR, the PC
+    /// of the next instruction, $402C, the effective address of the operand (0 when there is none), the PC of the FPU
+    /// instruction), as probe p23 shows. The instruction's extension word and effective address words are skipped.
+    fn fpu_absent_040<B: Bus>(&mut self, bus: &mut B, op: u16) -> Result<(), Exc> {
+        let at = self.insn_pc;
+        let ty = (op >> 6) & 7;
+        self.pc = at.wrapping_add(match ty {
+            0..=2 => 4,
+            3 => 6,
+            _ => 2,
+        });
+        let (mode, reg) = (((op >> 3) & 7) as u8, (op & 7) as u8);
+        let mut ea = 0;
+        if ty != 2 && ty != 3 && ty != 7 && mode >= 2 {
+            if let Ok(Ea::Mem(a)) = self.decode_ea(bus, mode, reg, Size::L) {
+                ea = a;
+            }
+        }
+        let next = self.pc;
+        let old = self.enter_supervisor();
+        self.push_long(bus, at)?;
+        self.push_long(bus, ea)?;
+        self.push_word(bus, 0x4000 | 11 << 2)?;
+        self.push_long(bus, next)?;
+        self.push_word(bus, old)?;
+        self.pc = self.vector_address(bus, 11);
+        Ok(())
     }
 
     /// The 68040's own line F instructions: `CINV`/`CPUSH` ($F4xx), `PFLUSH`/`PTEST` ($F5xx) and `MOVE16` ($F6xx).
@@ -505,10 +540,11 @@ impl Cpu {
         let s = self.decode_ea(bus, smode, sreg, size)?;
         let v = self.read_ea(bus, s, size)?;
         let d = self.decode_ea(bus, dmode, dreg, size)?;
-        self.write_ea(bus, d, size, v)?;
+        // the flags first: a write the MMU refuses on the 68040 is posted, the instruction ends and its flags are stacked
         self.set_nz(v, size);
         self.set_flag(V, false);
         self.set_flag(C, false);
+        self.write_ea(bus, d, size, v)?;
         Ok(())
     }
 

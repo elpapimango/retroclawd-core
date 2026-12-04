@@ -262,3 +262,32 @@ fn pflush_ptest_and_movec_reach_the_bus_hooks() {
     assert_eq!(b.ops, [0xF518, 0xF568]);
     assert_eq!(b.reg_writes, 1);
 }
+
+/// Probe p23 in PUAE: an FPU instruction on a 68040 with no FPU stacks a 16-byte format 4 frame (SR, the PC of the next
+/// instruction, $402C, the effective address or 0, the PC of the FPU instruction); a line F opcode of no coprocessor stays
+/// a plain format 0 frame.
+#[test]
+fn an_fpu_instruction_without_an_fpu_stacks_format_4() {
+    for (words, next, ea) in [
+        (vec![0xF280, 0x0000], 0x1004u32, 0u32), // fnop (an FBcc with a zero displacement)
+        (vec![0xF200, 0x0480], 0x1004, 0),       // fmove.x fp0,fp1
+        (vec![0xF210, 0x4000], 0x1004, 0x4000),  // fmove.l (a0),fp0
+        (vec![0xF311], 0x1002, 0x4100),          // fsave (a1)
+    ] {
+        let (mut cpu, mut ram) = machine(&words);
+        cpu.a[0] = 0x4000;
+        cpu.a[1] = 0x4100;
+        cpu.step(&mut ram);
+        assert_eq!(cpu.pc, 0x2000 + 16 * 11, "{words:x?}");
+        let sp = cpu.a[7];
+        assert_eq!(sp, 0x8000 - 16, "{words:x?}");
+        assert_eq!(ram.read(sp + 2, Size::L, 5), next, "{words:x?} next pc");
+        assert_eq!(ram.read(sp + 6, Size::W, 5), 0x402C, "{words:x?} format");
+        assert_eq!(ram.read(sp + 8, Size::L, 5), ea, "{words:x?} ea");
+        assert_eq!(ram.read(sp + 12, Size::L, 5), 0x1000, "{words:x?} fpu insn");
+    }
+    let (mut cpu, mut ram) = machine(&[0xF000, 0x0000]);
+    cpu.step(&mut ram);
+    assert_eq!(cpu.a[7], 0x8000 - 8);
+    assert_eq!(ram.read(cpu.a[7] + 6, Size::W, 5), 0x002C);
+}
