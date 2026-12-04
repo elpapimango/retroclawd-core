@@ -101,10 +101,13 @@ impl Cpu {
         });
         let (mode, reg) = (((op >> 3) & 7) as u8, (op & 7) as u8);
         let mut ea = 0;
-        if ty != 2 && ty != 3 && ty != 7 && mode >= 2 {
-            if let Ok(Ea::Mem(a)) = self.decode_ea(bus, mode, reg, Size::L) {
-                ea = a;
-            }
+        if ty != 2
+            && ty != 3
+            && ty != 7
+            && mode >= 2
+            && let Ok(Ea::Mem(a)) = self.decode_ea(bus, mode, reg, Size::L)
+        {
+            ea = a;
         }
         let next = self.pc;
         let old = self.enter_supervisor();
