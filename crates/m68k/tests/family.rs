@@ -320,3 +320,17 @@ fn rte_uses_the_format_word() {
     run(&mut cpu, &mut ram, 1);
     assert_eq!(cpu.pc, 0x2000 + 16 * 14);
 }
+
+#[test]
+fn cas_long_is_not_moves() {
+    // CAS.L D0,D1,(A0): the memory long equals D0, so D1 is stored; $0ED0 sits next to MOVES ($0E10 ...)
+    for model in [Model::M68020, Model::M68030] {
+        let (mut cpu, mut ram) = machine(model, &[0x0ED0, 0x0040]);
+        cpu.a[0] = 0x4000;
+        cpu.d[0] = 0;
+        cpu.d[1] = 0xCAFE_F00D;
+        run(&mut cpu, &mut ram, 1);
+        assert_eq!(cpu.pc, 0x1004, "{model:?}");
+        assert_eq!(long(&ram, 0x4000), 0xCAFE_F00D, "{model:?}");
+    }
+}

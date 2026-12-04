@@ -5,9 +5,14 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Model {
     M68000,
+    /// The 68000 instruction set on an 8-bit data bus: every word or long access is made of byte cycles.
+    M68008,
     M68010,
     M68020,
     M68030,
+    /// The 68040: the 68030's integer unit with its own MMU and cache registers and instructions (`Regs040`), the FPU
+    /// built in (as a coprocessor) and no PMMU coprocessor instructions.
+    M68040,
 }
 
 impl Model {
@@ -16,6 +21,9 @@ impl Model {
     }
     pub fn at_least_020(self) -> bool {
         self >= Model::M68020
+    }
+    pub fn at_least_030(self) -> bool {
+        self >= Model::M68030
     }
 }
 
@@ -96,6 +104,11 @@ pub trait Bus {
     fn translate(&mut self, addr: u32, _fc: u8, _write: bool) -> Result<u32, BusFault> {
         Ok(addr)
     }
+    /// The 68040's `PFLUSH` and `PTEST` (`op` is the instruction word; the address register is `cpu.a[op & 7]`, the
+    /// function code `cpu.dfc`). `PTEST` leaves its result in `cpu.regs040.mmusr`. Called after the privilege check.
+    fn mmu_op040(&mut self, _cpu: &mut Cpu, _op: u16) {}
+    /// A `MOVEC` wrote one of the 68040's MMU registers (TC, ITT0/1, DTT0/1, URP, SRP, MMUSR): the new set.
+    fn mmu_regs040(&mut self, _regs: &Regs040) {}
 }
 
 /// The access was refused by the address translation (see `Bus::translate`).
@@ -130,6 +143,20 @@ pub(crate) enum Exc {
     Stop,
 }
 
+/// The 68040's `MOVEC` registers other than CACR: the translation control, the four transparent translation registers, the
+/// MMU status register and the user and supervisor root pointers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Regs040 {
+    pub tc: u32,
+    pub itt0: u32,
+    pub itt1: u32,
+    pub dtt0: u32,
+    pub dtt1: u32,
+    pub mmusr: u32,
+    pub urp: u32,
+    pub srp: u32,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Cpu {
     pub d: [u32; 8],
@@ -138,6 +165,9 @@ pub struct Cpu {
     pub pc: u32,
     pub(crate) sr: u16,
     pub model: Model,
+    /// The address lines that exist: every access address is ANDed with it (the 68008: 22 lines, `0x3F_FFFF`; the 48-pin
+    /// package has 20, `0xF_FFFF`). `0xFFFF_FFFF` for the other models.
+    pub address_mask: u32,
     /// The stack pointers not in use.
     pub usp: u32,
     pub isp: u32,
@@ -147,6 +177,9 @@ pub struct Cpu {
     pub dfc: u8,
     pub cacr: u32,
     pub caar: u32,
+    /// The 68040's MMU registers (written and read by `MOVEC`; the translation itself is the machine's, see `Bus::translate`).
+    #[serde(default)]
+    pub regs040: Regs040,
     /// The interrupt priority level on the pins (set by the machine).
     pub ipl: u8,
     nmi_seen: bool,
@@ -183,6 +216,11 @@ impl Cpu {
             pc: 0,
             sr: SR_S | SR_I,
             model,
+            address_mask: if model == Model::M68008 {
+                0x3F_FFFF
+            } else {
+                0xFFFF_FFFF
+            },
             usp: 0,
             isp: 0,
             msp: 0,
@@ -191,6 +229,7 @@ impl Cpu {
             dfc: 0,
             cacr: 0,
             caar: 0,
+            regs040: Regs040::default(),
             ipl: 0,
             nmi_seen: false,
             stopped: false,
@@ -270,8 +309,9 @@ impl Cpu {
 
     // ---- memory ----
 
-    fn tr<B: Bus>(bus: &mut B, addr: u32, fc: u8, write: bool) -> Result<u32, Exc> {
+    fn tr<B: Bus>(&self, bus: &mut B, addr: u32, fc: u8, write: bool) -> Result<u32, Exc> {
         bus.translate(addr, fc, write)
+            .map(|p| p & self.address_mask)
             .map_err(|_| Exc::BusError { addr, write, fc })
     }
 
@@ -284,8 +324,19 @@ impl Cpu {
     ) -> Result<u32, Exc> {
         self.clocks += 4;
         if size == Size::B {
-            let p = Self::tr(bus, addr, fc, false)?;
+            let p = self.tr(bus, addr, fc, false)?;
             return Ok(bus.read(p, size, fc) & 0xFF);
+        }
+        if self.model == Model::M68008 {
+            // An 8-bit bus: the high byte first, four clocks each (no address error: there is no odd boundary).
+            let n = size.bytes();
+            let mut v = 0u32;
+            for i in 0..n {
+                let p = self.tr(bus, addr.wrapping_add(i), fc, false)?;
+                v = v << 8 | bus.read(p, Size::B, fc) & 0xFF;
+            }
+            self.clocks += 4 * (n - 1);
+            return Ok(v);
         }
         if addr & 1 != 0 {
             if !self.model.at_least_020() {
@@ -296,22 +347,19 @@ impl Cpu {
             let mut v = 0u32;
             for i in 0..n {
                 let a = addr.wrapping_add(i);
-                let p = Self::tr(bus, a, fc, false)?;
+                let p = self.tr(bus, a, fc, false)?;
                 v = v << 8 | bus.read(p, Size::B, fc) & 0xFF;
             }
             return Ok(v);
         }
         if size == Size::L && (addr & 2 != 0 || !self.model.at_least_020()) {
             let a2 = addr.wrapping_add(2);
-            let (p1, p2) = (
-                Self::tr(bus, addr, fc, false)?,
-                Self::tr(bus, a2, fc, false)?,
-            );
+            let (p1, p2) = (self.tr(bus, addr, fc, false)?, self.tr(bus, a2, fc, false)?);
             let hi = bus.read(p1, Size::W, fc) & 0xFFFF;
             let lo = bus.read(p2, Size::W, fc) & 0xFFFF;
             return Ok(hi << 16 | lo);
         }
-        let p = Self::tr(bus, addr, fc, false)?;
+        let p = self.tr(bus, addr, fc, false)?;
         Ok(bus.read(p, size, fc) & size.mask())
     }
 
@@ -325,8 +373,17 @@ impl Cpu {
     ) -> Result<(), Exc> {
         self.clocks += 4;
         if size == Size::B {
-            let p = Self::tr(bus, addr, fc, true)?;
+            let p = self.tr(bus, addr, fc, true)?;
             bus.write(p, size, value & 0xFF, fc);
+            return Ok(());
+        }
+        if self.model == Model::M68008 {
+            let n = size.bytes();
+            for i in 0..n {
+                let p = self.tr(bus, addr.wrapping_add(i), fc, true)?;
+                bus.write(p, Size::B, (value >> (8 * (n - 1 - i))) & 0xFF, fc);
+            }
+            self.clocks += 4 * (n - 1);
             return Ok(());
         }
         if addr & 1 != 0 {
@@ -337,19 +394,19 @@ impl Cpu {
             for i in 0..n {
                 let shift = 8 * (n - 1 - i);
                 let a = addr.wrapping_add(i);
-                let p = Self::tr(bus, a, fc, true)?;
+                let p = self.tr(bus, a, fc, true)?;
                 bus.write(p, Size::B, (value >> shift) & 0xFF, fc);
             }
             return Ok(());
         }
         if size == Size::L && (addr & 2 != 0 || !self.model.at_least_020()) {
             let a2 = addr.wrapping_add(2);
-            let (p1, p2) = (Self::tr(bus, addr, fc, true)?, Self::tr(bus, a2, fc, true)?);
+            let (p1, p2) = (self.tr(bus, addr, fc, true)?, self.tr(bus, a2, fc, true)?);
             bus.write(p1, Size::W, value >> 16, fc);
             bus.write(p2, Size::W, value & 0xFFFF, fc);
             return Ok(());
         }
-        let p = Self::tr(bus, addr, fc, true)?;
+        let p = self.tr(bus, addr, fc, true)?;
         bus.write(p, size, value & size.mask(), fc);
         Ok(())
     }
@@ -542,6 +599,33 @@ impl Cpu {
         }
         let old = self.enter_supervisor();
         let pc = self.insn_pc;
+        if self.model == Model::M68040 {
+            // Format 7: 30 words. The effective address and the fault address are the faulting address; SSW: ATC fault
+            // (bit 10), read (bit 8), the function code in TM (bits 2-0). The write-back words stay zero.
+            let ssw: u16 = 0x0400 | if write { 0 } else { 0x0100 } | (fc as u16 & 7);
+            let mut w = [0u16; 30];
+            w[0] = old;
+            w[1] = (pc >> 16) as u16;
+            w[2] = pc as u16;
+            w[3] = 0x7000 | 2 << 2;
+            w[4] = (addr >> 16) as u16;
+            w[5] = addr as u16;
+            w[6] = ssw;
+            w[10] = (addr >> 16) as u16;
+            w[11] = addr as u16;
+            let r = (|| -> Result<(), Exc> {
+                for i in (0..30).rev() {
+                    self.push_word(bus, w[i])?;
+                }
+                Ok(())
+            })();
+            if r.is_err() {
+                self.halted = true;
+                return;
+            }
+            self.pc = self.vector_address(bus, 2);
+            return;
+        }
         let ssw: u16 = 0x0100 | if write { 0 } else { 0x40 } | (fc as u16 & 7);
         let mut w = [0u16; 46];
         w[0] = old;
@@ -608,7 +692,7 @@ impl Cpu {
         }
         self.insn_pc = self.pc;
         // the 68030's PMMU can refuse an access half way through an instruction: remember the registers
-        self.snapshot = if self.model == Model::M68030 {
+        self.snapshot = if self.model.at_least_030() {
             Some(Snapshot {
                 d: self.d,
                 a: self.a,

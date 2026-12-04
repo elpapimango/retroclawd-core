@@ -69,12 +69,87 @@ impl Cpu {
             0xC => self.line_c(bus, op),
             0xE => self.line_e(bus, op),
             _ => {
+                if self.model == crate::cpu::Model::M68040 && matches!(op >> 8, 0xF4..=0xF6) {
+                    return self.line_f_040(bus, op);
+                }
                 let id = ((op >> 9) & 7) as u8;
                 match bus.coprocessor(self, id, op) {
                     CoprocessorResult::Done => Ok(()),
                     CoprocessorResult::NotPresent => Err(self.trap_exc(11, true, false)),
                     CoprocessorResult::Exception(v) => Err(self.trap_exc(v, true, true)),
                 }
+            }
+        }
+    }
+
+    /// The 68040's own line F instructions: `CINV`/`CPUSH` ($F4xx), `PFLUSH`/`PTEST` ($F5xx) and `MOVE16` ($F6xx).
+    /// The caches are not modelled and the MMU's tables belong to the machine (`Bus::translate`), so the cache and
+    /// flush instructions only check the privilege level (observed in PUAE's 68040, probe p21).
+    fn line_f_040<B: Bus>(&mut self, bus: &mut B, op: u16) -> R {
+        let reg = (op & 7) as usize;
+        match op >> 8 {
+            0xF4 | 0xF5 => {
+                self.privileged()?;
+                let ok = if op >> 8 == 0xF4 {
+                    // CINV / CPUSH: bits 7-6 the cache (1 data, 2 instruction, 3 both), 4-3 the scope (1 line, 2 page, 3 all)
+                    op & 0x00C0 != 0 && op & 0x0018 != 0
+                } else {
+                    // PFLUSH family ($F500-$F51F) and PTEST ($F548-$F54F, $F568-$F56F)
+                    matches!(
+                        op & 0xFFF8,
+                        0xF500 | 0xF508 | 0xF510 | 0xF518 | 0xF548 | 0xF568
+                    )
+                };
+                if !ok {
+                    return Err(self.trap_exc(11, true, false));
+                }
+                if op >> 8 == 0xF5 {
+                    bus.mmu_op040(self, op);
+                }
+                Ok(())
+            }
+            _ => {
+                // MOVE16: $F600-$F61F with an absolute address, $F620 with the second pointer in the extension word
+                let kind = (op >> 3) & 7;
+                let mut second = None;
+                let (src, dst) = match kind {
+                    0..=3 => {
+                        let abs = self.fetch_long(bus)?;
+                        let a = self.a[reg];
+                        match kind {
+                            0 => (a, abs),
+                            1 => (abs, a),
+                            2 => (a, abs),
+                            _ => (abs, a),
+                        }
+                    }
+                    4 => {
+                        let ext = self.fetch_word(bus)?;
+                        if ext & 0x8FFF != 0x8000 {
+                            return Err(self.trap_exc(11, true, false));
+                        }
+                        let ay = ((ext >> 12) & 7) as usize;
+                        second = Some(ay);
+                        (self.a[reg], self.a[ay])
+                    }
+                    _ => return Err(self.trap_exc(11, true, false)),
+                };
+                let (s, d) = (src & !15, dst & !15);
+                let mut line = [0u32; 4];
+                for (i, w) in line.iter_mut().enumerate() {
+                    *w = self.rd(bus, s.wrapping_add(4 * i as u32), Size::L)?;
+                }
+                for (i, w) in line.iter().enumerate() {
+                    self.wr(bus, d.wrapping_add(4 * i as u32), Size::L, *w)?;
+                }
+                // (Ax)+ forms step the pointer by one line; the absolute forms and (Ax) do not
+                if kind <= 1 || kind == 4 {
+                    self.a[reg] = self.a[reg].wrapping_add(16);
+                }
+                if let Some(ay) = second {
+                    self.a[ay] = self.a[ay].wrapping_add(16);
+                }
+                Ok(())
             }
         }
     }
@@ -98,7 +173,8 @@ impl Cpu {
                 let n = self.fetch_word(bus)? as u32;
                 return self.bit_op(bus, (op >> 6) & 3, mode, reg, n, true);
             }
-            7 => return self.moves(bus, op),
+            // $0E00-$0EBF is MOVES; $0EC0-$0EFF (size field 11 in CAS's 1ss) is CAS.L and CAS2.L
+            7 if op & 0xC0 != 0xC0 => return self.moves(bus, op),
             _ => {}
         }
         if op & 0xC0 == 0xC0 {
@@ -761,10 +837,17 @@ impl Cpu {
                 0 => 0,
                 1 if self.model.at_least_020() => 0,
                 2 if self.model.at_least_020() => 4,
+                3 | 7 if self.model == crate::cpu::Model::M68040 => {
+                    if fw >> 12 == 3 {
+                        4
+                    } else {
+                        52
+                    }
+                }
                 8 if self.model == crate::cpu::Model::M68010 => 50,
                 9 if self.model.at_least_020() => 12,
                 0xA if self.model.at_least_020() => 24,
-                0xB if self.model.at_least_020() => 84,
+                0xB if self.model.at_least_020() && self.model != crate::cpu::Model::M68040 => 84,
                 _ => {
                     // format error: restore the stack and take vector 14
                     self.a[7] = self.a[7].wrapping_sub(8);
@@ -788,14 +871,23 @@ impl Cpu {
         let is_a = ext & 0x8000 != 0;
         let code = ext & 0xFFF;
         let m020 = self.model.at_least_020();
+        let m040 = self.model == crate::cpu::Model::M68040;
         if op & 1 == 0 {
             let v = match code {
+                0x003 if m040 => self.regs040.tc,
+                0x004 if m040 => self.regs040.itt0,
+                0x005 if m040 => self.regs040.itt1,
+                0x006 if m040 => self.regs040.dtt0,
+                0x007 if m040 => self.regs040.dtt1,
+                0x805 if m040 => self.regs040.mmusr,
+                0x806 if m040 => self.regs040.urp,
+                0x807 if m040 => self.regs040.srp,
                 0x000 => self.sfc as u32,
                 0x001 => self.dfc as u32,
                 0x800 => self.usp,
                 0x801 => self.vbr,
                 0x002 if m020 => self.cacr,
-                0x802 if m020 => self.caar,
+                0x802 if m020 && !m040 => self.caar,
                 0x803 if m020 => {
                     if self.sr & SR_M != 0 {
                         self.a[7]
@@ -824,14 +916,28 @@ impl Cpu {
                 0x001 => self.dfc = (v & 7) as u8,
                 0x800 => self.usp = v,
                 0x801 => self.vbr = v,
+                0x003 | 0x004 | 0x005 | 0x006 | 0x007 | 0x805 | 0x806 | 0x807 if m040 => {
+                    let r = &mut self.regs040;
+                    match code {
+                        0x003 => r.tc = v & 0xC000,
+                        0x004 => r.itt0 = v,
+                        0x005 => r.itt1 = v,
+                        0x006 => r.dtt0 = v,
+                        0x007 => r.dtt1 = v,
+                        0x805 => r.mmusr = v,
+                        0x806 => r.urp = v,
+                        _ => r.srp = v,
+                    }
+                    bus.mmu_regs040(&self.regs040);
+                }
                 0x002 if m020 => {
-                    self.cacr = v & if self.model == crate::cpu::Model::M68030 {
-                        0x3313
-                    } else {
-                        0x3
+                    self.cacr = v & match self.model {
+                        crate::cpu::Model::M68040 => 0x8000_8000,
+                        crate::cpu::Model::M68030 => 0x3313,
+                        _ => 0x3,
                     }
                 }
-                0x802 if m020 => self.caar = v,
+                0x802 if m020 && !m040 => self.caar = v,
                 0x803 if m020 => {
                     if self.sr & SR_M != 0 {
                         self.a[7] = v

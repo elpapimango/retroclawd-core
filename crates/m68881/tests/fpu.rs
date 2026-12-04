@@ -266,3 +266,45 @@ fn without_a_coprocessor_line_f_is_an_exception() {
     run(&mut cpu, &mut sys, 1);
     assert_eq!(cpu.pc, 0x2000 + 16 * 11);
 }
+
+fn machine040(words: &[u16]) -> (Cpu, Sys) {
+    let (mut cpu, mut sys) = machine(words);
+    sys.fpu = Fpu::new(Variant::Mc68040);
+    cpu = {
+        let mut c = Cpu::new(Model::M68040);
+        c.set_sr(0x2000);
+        c.a[7] = 0x8000;
+        c.pc = cpu.pc;
+        c
+    };
+    (cpu, sys)
+}
+
+#[test]
+fn the_68040_rounds_to_single_or_double_in_the_instruction() {
+    // FMOVE.L #3,FP0 ; FMOVE.L #1,FP1 ; FSDIV FP0,FP1 (opmode $60) ; FMOVE.L #1,FP2 ; FDDIV FP0,FP2 (opmode $64)
+    let mut p = fmove_l_imm(0, 3);
+    p.extend(fmove_l_imm(1, 1));
+    p.extend([0xF200, 0x00E0]); // FSDIV FP0,FP1
+    p.extend(fmove_l_imm(2, 1));
+    p.extend([0xF200, 0x0164]); // FDDIV FP0,FP2
+    let (mut cpu, mut sys) = machine040(&p);
+    run(&mut cpu, &mut sys, 5);
+    assert_eq!(sys.fpu.fp[1].to_f64(), f64::from(1f32 / 3f32));
+    assert_eq!(sys.fpu.fp[2].to_f64(), 1f64 / 3f64);
+    // the extended-precision FDIV of the same operands is not a single or a double
+    let mut p = fmove_l_imm(0, 3);
+    p.extend(fmove_l_imm(1, 1));
+    p.extend([0xF200, 0x00A0]); // FDIV FP0,FP1
+    let (mut cpu, mut sys) = machine040(&p);
+    run(&mut cpu, &mut sys, 3);
+    assert_ne!(sys.fpu.fp[1].to_f64(), f64::from(1f32 / 3f32));
+}
+
+#[test]
+fn the_rounding_precision_opmodes_are_the_68040s_alone() {
+    // FSADD on a 68881 is not an instruction: the line F exception (vector 11)
+    let (mut cpu, mut sys) = machine(&[0xF200, 0x00E2]);
+    run(&mut cpu, &mut sys, 1);
+    assert_eq!(cpu.pc, 0x2000 + 16 * 11);
+}

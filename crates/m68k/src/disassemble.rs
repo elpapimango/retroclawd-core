@@ -490,6 +490,9 @@ fn fp_list(mask: u32) -> String {
 
 /// Line F: the 68881/68882 (coprocessor 1, 68020 and 68030) and the 68030's PMMU (coprocessor 0).
 fn line_f(r: &mut Rd, op: u32, model: Model) -> Option<String> {
+    if model == Model::M68040 && matches!(op >> 8, 0xF4..=0xF6) {
+        return line_f_040(r, op);
+    }
     let cpid = (op >> 9) & 7;
     let kind = (op >> 6) & 7;
     let (m, n) = ((op >> 3) & 7, op & 7);
@@ -498,6 +501,76 @@ fn line_f(r: &mut Rd, op: u32, model: Model) -> Option<String> {
         0 if model == Model::M68030 && kind == 0 => pmmu(r, m, n, model),
         _ => None,
     }
+}
+
+/// The 68040's own line F instructions: `CINV`/`CPUSH`, `PFLUSH`/`PTEST` and `MOVE16`.
+fn line_f_040(r: &mut Rd, op: u32) -> Option<String> {
+    let an = op & 7;
+    match op >> 8 {
+        0xF4 => {
+            let cache = match (op >> 6) & 3 {
+                1 => "dc",
+                2 => "ic",
+                3 => "bc",
+                _ => return None,
+            };
+            let name = if op & 0x20 == 0 { "cinv" } else { "cpush" };
+            match (op >> 3) & 3 {
+                1 => Some(format!("{name}l {cache},(a{an})")),
+                2 => Some(format!("{name}p {cache},(a{an})")),
+                3 => Some(format!("{name}a {cache}")),
+                _ => None,
+            }
+        }
+        0xF5 => match op & 0xFFF8 {
+            0xF500 => Some(format!("pflushn (a{an})")),
+            0xF508 => Some(format!("pflush (a{an})")),
+            0xF510 => Some("pflushan".into()),
+            0xF518 => Some("pflusha".into()),
+            0xF548 => Some(format!("ptestw (a{an})")),
+            0xF568 => Some(format!("ptestr (a{an})")),
+            _ => None,
+        },
+        _ => match (op >> 3) & 7 {
+            k @ 0..=3 => {
+                let abs = format!("${:x}", r.long()?);
+                Some(match k {
+                    0 => format!("move16 (a{an})+,{abs}"),
+                    1 => format!("move16 {abs},(a{an})+"),
+                    2 => format!("move16 (a{an}),{abs}"),
+                    _ => format!("move16 {abs},(a{an})"),
+                })
+            }
+            4 => {
+                let ext = r.word()?;
+                (ext & 0x8FFF == 0x8000).then(|| format!("move16 (a{an})+,(a{})+", (ext >> 12) & 7))
+            }
+            _ => None,
+        },
+    }
+}
+
+/// The 68040's rounding-precision forms of the arithmetic opmodes (`fsadd`, `fddiv` ...).
+fn fp_name_040(op: u32) -> Option<&'static str> {
+    Some(match op {
+        0x40 => "fsmove",
+        0x44 => "fdmove",
+        0x41 => "fssqrt",
+        0x45 => "fdsqrt",
+        0x58 => "fsabs",
+        0x5C => "fdabs",
+        0x5A => "fsneg",
+        0x5E => "fdneg",
+        0x60 => "fsdiv",
+        0x64 => "fddiv",
+        0x62 => "fsadd",
+        0x66 => "fdadd",
+        0x63 => "fsmul",
+        0x67 => "fdmul",
+        0x68 => "fssub",
+        0x6C => "fdsub",
+        _ => return None,
+    })
 }
 
 fn fpu(r: &mut Rd, op: u32, kind: u32, m: u32, n: u32, model: Model) -> Option<String> {
@@ -523,7 +596,11 @@ fn fpu(r: &mut Rd, op: u32, kind: u32, m: u32, n: u32, model: Model) -> Option<S
                     if (0x30..=0x37).contains(&o) {
                         return Some(format!("fsincos.{fmt} {s},fp{}:fp{dst}", o & 7));
                     }
-                    let name = fp_name(o)?;
+                    let name = if model == Model::M68040 && o >= 0x40 {
+                        fp_name_040(o)?
+                    } else {
+                        fp_name(o)?
+                    };
                     Some(if name == "ftst" {
                         format!("ftst.{fmt} {s}")
                     } else {
@@ -915,7 +992,15 @@ fn line4(r: &mut Rd, op: u32, model: Model) -> Option<String> {
                 0x800 => "usp",
                 0x801 => "vbr",
                 0x002 if m20 => "cacr",
-                0x802 if m20 => "caar",
+                0x802 if m20 && model != Model::M68040 => "caar",
+                0x003 if model == Model::M68040 => "tc",
+                0x004 if model == Model::M68040 => "itt0",
+                0x005 if model == Model::M68040 => "itt1",
+                0x006 if model == Model::M68040 => "dtt0",
+                0x007 if model == Model::M68040 => "dtt1",
+                0x805 if model == Model::M68040 => "mmusr",
+                0x806 if model == Model::M68040 => "urp",
+                0x807 if model == Model::M68040 => "srp",
                 0x803 if m20 => "msp",
                 0x804 if m20 => "isp",
                 _ => return None,
@@ -1088,6 +1173,63 @@ mod tests {
             checked += 1;
         }
         assert!(checked > 40000, "{checked}");
+    }
+
+    #[test]
+    fn the_68040_additions() {
+        let m = Model::M68040;
+        let d = |w: &[u16]| dis(w, m);
+        assert_eq!(d(&[0x4E7B, 0x0003]), ("movec d0,tc".into(), 4));
+        assert_eq!(d(&[0x4E7A, 0x1806]), ("movec urp,d1".into(), 4));
+        assert_eq!(d(&[0x4E7B, 0x0805]), ("movec d0,mmusr".into(), 4));
+        assert_eq!(
+            d(&[0x4E7B, 0x0802]),
+            ("dc.w $4e7b".into(), 2),
+            "no CAAR on the 68040"
+        );
+        assert_eq!(
+            dis(&[0x4E7B, 0x0802], Model::M68030),
+            ("movec d0,caar".into(), 4)
+        );
+        assert_eq!(d(&[0xF620, 0x9000]), ("move16 (a0)+,(a1)+".into(), 4));
+        assert_eq!(
+            d(&[0xF601, 0x0006, 0x0000]),
+            ("move16 (a1)+,$60000".into(), 6)
+        );
+        assert_eq!(
+            d(&[0xF608, 0x0006, 0x0000]),
+            ("move16 $60000,(a0)+".into(), 6)
+        );
+        assert_eq!(
+            d(&[0xF612, 0x0006, 0x0000]),
+            ("move16 (a2),$60000".into(), 6)
+        );
+        assert_eq!(
+            d(&[0xF61B, 0x0006, 0x0000]),
+            ("move16 $60000,(a3)".into(), 6)
+        );
+        assert_eq!(d(&[0xF4D8]).0, "cinva bc");
+        assert_eq!(d(&[0xF4F8]).0, "cpusha bc");
+        assert_eq!(d(&[0xF448]).0, "cinvl dc,(a0)");
+        assert_eq!(d(&[0xF490]).0, "cinvp ic,(a0)");
+        assert_eq!(d(&[0xF468]).0, "cpushl dc,(a0)");
+        assert_eq!(d(&[0xF500]).0, "pflushn (a0)");
+        assert_eq!(d(&[0xF509]).0, "pflush (a1)");
+        assert_eq!(d(&[0xF510]).0, "pflushan");
+        assert_eq!(d(&[0xF518]).0, "pflusha");
+        assert_eq!(d(&[0xF548]).0, "ptestw (a0)");
+        assert_eq!(d(&[0xF56B]).0, "ptestr (a3)");
+        assert_eq!(d(&[0xF200, 0x00E2]), ("fsadd.x fp0,fp1".into(), 4));
+        assert_eq!(d(&[0xF200, 0x0164]), ("fddiv.x fp0,fp2".into(), 4));
+        // not instructions of the 68030 or of the 68040's own line F
+        assert_eq!(dis(&[0xF620, 0x9000], Model::M68030).0, "dc.w $f620");
+        assert_eq!(d(&[0xF520]).0, "dc.w $f520");
+        assert_eq!(
+            d(&[0xF010, 0x4000]).0,
+            "dc.w $f010",
+            "the 68030 PMMU is not on the 68040"
+        );
+        assert_eq!(dis(&[0xF200, 0x00E2], Model::M68030).0, "dc.w $f200");
     }
 
     #[test]
