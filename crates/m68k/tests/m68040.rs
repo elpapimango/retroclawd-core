@@ -49,12 +49,18 @@ fn run(cpu: &mut Cpu, ram: &mut Ram, n: usize) {
 fn vector_of(words: &[u16]) -> Option<u32> {
     let (mut cpu, mut ram) = machine(words);
     run(&mut cpu, &mut ram, 1);
-    (0x2000..0x2400).contains(&cpu.pc).then(|| (cpu.pc - 0x2000) / 16)
+    (0x2000..0x2400)
+        .contains(&cpu.pc)
+        .then(|| (cpu.pc - 0x2000) / 16)
 }
 
 #[test]
 fn the_model_is_a_020_and_up() {
-    assert!(Model::M68030 < Model::M68040 && Model::M68040.at_least_020() && Model::M68040.at_least_030());
+    assert!(
+        Model::M68030 < Model::M68040
+            && Model::M68040.at_least_020()
+            && Model::M68040.at_least_030()
+    );
 }
 
 #[test]
@@ -75,7 +81,11 @@ fn the_030_integer_instructions_the_040_keeps() {
         cpu.d[1] = 3;
         cpu.d[2] = 100;
         run(&mut cpu, &mut ram, 1);
-        assert!((0x1000..0x1010).contains(&cpu.pc), "{name} left the program: pc {:#x}", cpu.pc);
+        assert!(
+            (0x1000..0x1010).contains(&cpu.pc),
+            "{name} left the program: pc {:#x}",
+            cpu.pc
+        );
     }
 }
 
@@ -83,18 +93,31 @@ fn the_030_integer_instructions_the_040_keeps() {
 fn callm_rtm_and_the_030_mmu_instructions_are_not_the_040s() {
     assert_eq!(vector_of(&[0x06C0]), Some(4), "rtm d0");
     assert_eq!(vector_of(&[0x06D0, 0x0000]), Some(4), "callm #0,(a0)");
-    assert_eq!(vector_of(&[0xF010, 0x4000]), Some(11), "pmove (the 68030 PMMU)");
-    assert_eq!(vector_of(&[0xF000, 0x2400]), Some(11), "pflusha (the 68030 PMMU)");
+    assert_eq!(
+        vector_of(&[0xF010, 0x4000]),
+        Some(11),
+        "pmove (the 68030 PMMU)"
+    );
+    assert_eq!(
+        vector_of(&[0xF000, 0x2400]),
+        Some(11),
+        "pflusha (the 68030 PMMU)"
+    );
 }
 
 #[test]
 fn the_040_control_registers() {
     // MOVEC D0,Rc ; MOVEC Rc,D1 for each register the 040 has
-    for code in [0x003u16, 0x004, 0x005, 0x006, 0x007, 0x805, 0x806, 0x807, 0x801, 0x000, 0x001] {
+    for code in [
+        0x003u16, 0x004, 0x005, 0x006, 0x007, 0x805, 0x806, 0x807, 0x801, 0x000, 0x001,
+    ] {
         let (mut cpu, mut ram) = machine(&[0x4E7B, code, 0x4E7A, 0x1000 | code]);
         cpu.d[0] = 0xFFFF_FFFF;
         run(&mut cpu, &mut ram, 2);
-        assert!((0x1008..0x100A).contains(&cpu.pc), "MOVEC {code:#x} trapped");
+        assert!(
+            (0x1008..0x100A).contains(&cpu.pc),
+            "MOVEC {code:#x} trapped"
+        );
     }
     // the 68060's PCR and BUSCR and the 68020/030's CAAR are not there
     for code in [0x808u16, 0x008, 0x802] {
@@ -105,7 +128,9 @@ fn the_040_control_registers() {
 #[test]
 fn movec_values_come_back_as_written_with_the_040_masks() {
     // CACR keeps bit 31 (data cache enable) and bit 15 (instruction cache enable); TC bits 15 and 14
-    let (mut cpu, mut ram) = machine(&[0x4E7B, 0x0002, 0x4E7A, 0x1002, 0x4E7B, 0x0003, 0x4E7A, 0x2003]);
+    let (mut cpu, mut ram) = machine(&[
+        0x4E7B, 0x0002, 0x4E7A, 0x1002, 0x4E7B, 0x0003, 0x4E7A, 0x2003,
+    ]);
     cpu.d[0] = 0xFFFF_FFFF;
     run(&mut cpu, &mut ram, 2);
     assert_eq!(cpu.d[1], 0x8000_8000);
@@ -157,7 +182,11 @@ fn cache_and_mmu_instructions_run_in_supervisor_mode_and_trap_in_user_mode() {
         let (mut cpu, mut ram) = machine(&[w]);
         cpu.set_sr(0x0000);
         run(&mut cpu, &mut ram, 1);
-        assert_eq!((cpu.pc - 0x2000) / 16, 8, "{name} in user mode is a privilege violation");
+        assert_eq!(
+            (cpu.pc - 0x2000) / 16,
+            8,
+            "{name} in user mode is a privilege violation"
+        );
     }
 }
 
@@ -195,13 +224,21 @@ impl Bus for Faulty {
 fn an_access_fault_stacks_a_format_7_frame_and_rte_restarts_the_instruction() {
     // MOVE.L $5000.L,D0 faults once; the handler at vector 2 does RTE, the retry succeeds
     let (mut cpu, ram) = machine(&[0x2039, 0x0000, 0x5000, 0x7001]);
-    let mut b = Faulty { ram, refuse: true, ops: vec![], reg_writes: 0 };
+    let mut b = Faulty {
+        ram,
+        refuse: true,
+        ops: vec![],
+        reg_writes: 0,
+    };
     b.ram.0[0x5000..0x5004].copy_from_slice(&0x1234_5678u32.to_be_bytes());
     b.ram.0[0x2020..0x2022].copy_from_slice(&0x4E73u16.to_be_bytes()); // RTE at the bus error handler (vector 2)
     cpu.step(&mut b);
     assert_eq!(cpu.pc, 0x2020, "bus error vector");
     assert_eq!(cpu.a[7], 0x8000 - 60, "a format 7 frame is 30 words");
-    let fmt = u16::from_be_bytes([b.ram.0[cpu.a[7] as usize + 6], b.ram.0[cpu.a[7] as usize + 7]]);
+    let fmt = u16::from_be_bytes([
+        b.ram.0[cpu.a[7] as usize + 6],
+        b.ram.0[cpu.a[7] as usize + 7],
+    ]);
     assert_eq!(fmt, 0x7000 | 2 << 2);
     cpu.step(&mut b); // RTE
     assert_eq!((cpu.pc, cpu.a[7]), (0x1000, 0x8000));
@@ -213,7 +250,12 @@ fn an_access_fault_stacks_a_format_7_frame_and_rte_restarts_the_instruction() {
 fn pflush_ptest_and_movec_reach_the_bus_hooks() {
     // PFLUSHA ; PTESTR (A0) ; MOVEC D0,URP
     let (mut cpu, ram) = machine(&[0xF518, 0xF568, 0x4E7B, 0x0806]);
-    let mut b = Faulty { ram, refuse: false, ops: vec![], reg_writes: 0 };
+    let mut b = Faulty {
+        ram,
+        refuse: false,
+        ops: vec![],
+        reg_writes: 0,
+    };
     for _ in 0..3 {
         cpu.step(&mut b);
     }

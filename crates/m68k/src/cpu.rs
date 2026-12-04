@@ -216,7 +216,11 @@ impl Cpu {
             pc: 0,
             sr: SR_S | SR_I,
             model,
-            address_mask: if model == Model::M68008 { 0x3F_FFFF } else { 0xFFFF_FFFF },
+            address_mask: if model == Model::M68008 {
+                0x3F_FFFF
+            } else {
+                0xFFFF_FFFF
+            },
             usp: 0,
             isp: 0,
             msp: 0,
@@ -350,10 +354,7 @@ impl Cpu {
         }
         if size == Size::L && (addr & 2 != 0 || !self.model.at_least_020()) {
             let a2 = addr.wrapping_add(2);
-            let (p1, p2) = (
-                self.tr(bus, addr, fc, false)?,
-                self.tr(bus, a2, fc, false)?,
-            );
+            let (p1, p2) = (self.tr(bus, addr, fc, false)?, self.tr(bus, a2, fc, false)?);
             let hi = bus.read(p1, Size::W, fc) & 0xFFFF;
             let lo = bus.read(p2, Size::W, fc) & 0xFFFF;
             return Ok(hi << 16 | lo);

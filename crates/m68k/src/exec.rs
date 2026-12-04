@@ -95,7 +95,10 @@ impl Cpu {
                     op & 0x00C0 != 0 && op & 0x0018 != 0
                 } else {
                     // PFLUSH family ($F500-$F51F) and PTEST ($F548-$F54F, $F568-$F56F)
-                    matches!(op & 0xFFF8, 0xF500 | 0xF508 | 0xF510 | 0xF518 | 0xF548 | 0xF568)
+                    matches!(
+                        op & 0xFFF8,
+                        0xF500 | 0xF508 | 0xF510 | 0xF518 | 0xF548 | 0xF568
+                    )
                 };
                 if !ok {
                     return Err(self.trap_exc(11, true, false));
@@ -835,7 +838,11 @@ impl Cpu {
                 1 if self.model.at_least_020() => 0,
                 2 if self.model.at_least_020() => 4,
                 3 | 7 if self.model == crate::cpu::Model::M68040 => {
-                    if fw >> 12 == 3 { 4 } else { 52 }
+                    if fw >> 12 == 3 {
+                        4
+                    } else {
+                        52
+                    }
                 }
                 8 if self.model == crate::cpu::Model::M68010 => 50,
                 9 if self.model.at_least_020() => 12,

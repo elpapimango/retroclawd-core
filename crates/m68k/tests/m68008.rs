@@ -23,7 +23,10 @@ impl Bus for Ram {
 }
 
 fn machine(words: &[u16]) -> (Cpu, Ram) {
-    let mut ram = Ram { mem: vec![0; 0x40_0000], log: Vec::new() };
+    let mut ram = Ram {
+        mem: vec![0; 0x40_0000],
+        log: Vec::new(),
+    };
     for (i, w) in words.iter().enumerate() {
         ram.mem[0x1000 + 2 * i] = (w >> 8) as u8;
         ram.mem[0x1001 + 2 * i] = *w as u8;
@@ -50,7 +53,11 @@ fn every_access_reaches_the_bus_as_bytes_in_address_order() {
     // MOVE.L #$11223344,$3000.L ; the long write is four byte writes
     let (mut cpu, mut ram) = machine(&[0x23FC, 0x1122, 0x3344, 0x0000, 0x3000]);
     cpu.step(&mut ram);
-    assert!(ram.log.iter().all(|&(_, s, _)| s == Size::B), "{:?}", ram.log);
+    assert!(
+        ram.log.iter().all(|&(_, s, _)| s == Size::B),
+        "{:?}",
+        ram.log
+    );
     let writes: Vec<_> = ram.log.iter().filter(|x| x.2).map(|x| x.0).collect();
     assert_eq!(writes, [0x3000, 0x3001, 0x3002, 0x3003]);
     assert_eq!(&ram.mem[0x3000..0x3004], &[0x11, 0x22, 0x33, 0x44]);
@@ -79,7 +86,11 @@ fn addresses_are_22_bits_by_default_and_the_mask_is_settable() {
     let (mut cpu, mut ram) = machine(&[0x1039, 0x0040, 0x3000]); // MOVE.B $403000.L,D0
     ram.mem[0x3000] = 0x5A;
     cpu.step(&mut ram);
-    assert_eq!(cpu.d[0] & 0xFF, 0x5A, "bit 22 of the address is not on the pins");
+    assert_eq!(
+        cpu.d[0] & 0xFF,
+        0x5A,
+        "bit 22 of the address is not on the pins"
+    );
     let (mut cpu, mut ram) = machine(&[0x1039, 0x0010, 0x3000]); // MOVE.B $103000.L,D0
     ram.mem[0x3000] = 0x6B;
     cpu.address_mask = 0xF_FFFF; // the 48-pin package: 20 address lines
