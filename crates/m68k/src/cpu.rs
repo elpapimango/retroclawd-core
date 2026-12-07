@@ -173,6 +173,8 @@ pub struct Cpu {
     /// 68020 timing (see `timing`): off, `step` returns the flat estimate of 4 clocks an access.
     #[serde(default)]
     pub timing: bool,
+    #[serde(default)]
+    pub(crate) icache: crate::timing::ICache,
     /// The address lines that exist: every access address is ANDed with it (the 68008: 22 lines, `0x3F_FFFF`; the 48-pin
     /// package has 20, `0xF_FFFF`). `0xFFFF_FFFF` for the other models.
     pub address_mask: u32,
@@ -228,6 +230,7 @@ impl Cpu {
             sr: SR_S | SR_I,
             model,
             timing: false,
+            icache: Default::default(),
             address_mask: if model == Model::M68008 {
                 0x3F_FFFF
             } else {
@@ -336,6 +339,11 @@ impl Cpu {
         fc: u8,
     ) -> Result<u32, Exc> {
         self.charge(bus, addr, size, false);
+        self.read_raw(bus, addr, size, fc)
+    }
+
+    /// `read_mem` without its clocks.
+    fn read_raw<B: Bus>(&mut self, bus: &mut B, addr: u32, size: Size, fc: u8) -> Result<u32, Exc> {
         if size == Size::B {
             let p = self.tr(bus, addr, fc, false)?;
             return Ok(bus.read(p, size, fc) & 0xFF);
@@ -449,7 +457,12 @@ impl Cpu {
     pub(crate) fn fetch_word<B: Bus>(&mut self, bus: &mut B) -> Result<u16, Exc> {
         let fc = self.prog_fc();
         let pc = self.pc;
-        let v = self.read_mem(bus, pc, Size::W, fc)? as u16;
+        let v = if self.timed() {
+            self.charge_fetch(bus, pc);
+            self.read_raw(bus, pc, Size::W, fc)? as u16
+        } else {
+            self.read_mem(bus, pc, Size::W, fc)? as u16
+        };
         self.pc = pc.wrapping_add(2);
         Ok(v)
     }
@@ -687,6 +700,7 @@ impl Cpu {
         self.sfc = 0;
         self.dfc = 0;
         self.cacr = 0;
+        self.icache = Default::default();
         self.stopped = false;
         self.halted = false;
         let hi = bus.read(0, Size::W, 5) & 0xFFFF;
