@@ -250,9 +250,11 @@ fn execution_costs_follow_the_reference() {
     assert_eq!(execution(&[0x4A83], 0), 2, "tst.l d3");
     assert_eq!(execution(&[0x2200], 0), 2, "move.l d0,d1");
     assert_eq!(execution(&[0xE9D0, 0x1008], 0), 6, "bfextu (a0){{0:8}},d1");
-    // plain moves to and from memory cost their accesses only (0 here; a step is at least 1)
-    assert_eq!(execution(&[MOVE_L_A0_D1], 0), 1, "move.l (a0),d1");
-    assert_eq!(execution(&[0x48D0, 0x00FC], 0), 1, "movem.l d2-d7,(a0)");
+    assert_eq!(execution(&[0x4C01, 0x2800], 0), 4, "muls.l d1,d2");
+    assert_eq!(execution(&[0x4C41, 0x2802], 0), 4, "divs.l d1,d2");
+    // plain moves to and from memory cost their accesses only: nothing with a bus that costs nothing
+    assert_eq!(execution(&[MOVE_L_A0_D1], 0), 0, "move.l (a0),d1");
+    assert_eq!(execution(&[0x48D0, 0x00FC], 0), 0, "movem.l d2-d7,(a0)");
 }
 
 #[test]
@@ -273,9 +275,29 @@ fn a_data_access_hides_part_of_the_next_instruction() {
     c.d[0] = 10;
     c.step(&mut ram);
     c.step(&mut ram);
-    // the second time round, everything cached: the read, then dbf's 4 less 2
+    // the second time round, everything cached: the read, then dbf's 4 less half the read
     assert_eq!(c.step(&mut ram), 3);
-    assert_eq!(c.step(&mut ram), 2);
+    assert_eq!(c.step(&mut ram), 3);
+}
+
+#[test]
+fn a_long_data_access_hides_the_work_of_the_next_instructions() {
+    // move.l (a0),d1 ; add.l d1,d2 ; dbf d0,back
+    let run = |cost| {
+        let mut ram = Ram::new(cost);
+        ram.put(0x100, &[MOVE_L_A0_D1, 0xD481, 0x51C8, 0xFFFA]);
+        let mut c = cpu(Model::M68020, 0x100, true);
+        c.cacr = 1;
+        c.d[0] = 10;
+        for _ in 0..3 {
+            c.step(&mut ram);
+        }
+        [c.step(&mut ram), c.step(&mut ram), c.step(&mut ram)]
+    };
+    // half the access, at most 4 clocks, shared by what follows; a step can cost nothing
+    assert_eq!(run(8), [8, 0, 2]);
+    assert_eq!(run(30), [30, 0, 2]);
+    assert_eq!(run(3), [3, 1, 4]);
 }
 
 #[test]

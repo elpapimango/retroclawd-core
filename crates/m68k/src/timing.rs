@@ -12,14 +12,14 @@ pub(crate) struct ICache {
     valid: u64,
     /// The longword just fetched whose second word has not been used yet.
     held: Option<u32>,
-    /// The clocks of the last data access, under which the next instruction can start (at most `OVERLAP`).
+    /// Clocks of work the following instructions can still do under the last data access.
     tail: u32,
 }
 
 /// Longword fetches a taken branch costs beyond the target's own with the cache off (the pipeline refilling; no queue is modelled).
 const REFILL_LONGS: u32 = 3;
-/// How much of an instruction's execution can run under the previous instruction's last data access.
-const OVERLAP: u32 = 2;
+/// The most work that can run under a data access: half its length, up to this.
+const OVERLAP: u32 = 4;
 
 fn bit_field(op: u16) -> bool {
     op >> 12 == 0xE && op & 0x08C0 == 0x08C0
@@ -34,6 +34,7 @@ fn execution_clocks(op: u16, taken: bool) -> u32 {
     match op >> 12 {
         // MOVE and MOVEA: to or from memory they cost their accesses only
         1..=3 if memory || (op >> 6) & 7 >= 2 => 0,
+        4 if op & 0xFF80 == 0x4C00 => 4, // MULx.L, DIVx.L (as the reference has them)
         4 if op & 0xFB80 == 0x4880 && mode >= 2 => 0, // MOVEM
         5 if op & 0xF0F8 == 0x50C8 => {
             if taken {
@@ -106,13 +107,17 @@ impl Cpu {
     pub(crate) fn finish_timing<B: Bus>(&mut self, bus: &mut B) {
         let taken = self.pc != self.fetch_end;
         let mut exec = execution_clocks(self.opcode, taken);
-        exec = exec.saturating_sub(self.icache.tail.min(OVERLAP));
+        let hidden = exec.min(self.icache.tail);
+        exec -= hidden;
+        self.icache.tail -= hidden;
         // a bit field works on its operand while it is still coming in
         if bit_field(self.opcode) {
             exec = exec.saturating_sub(self.data_clocks);
         }
         self.clocks += exec.saturating_sub(self.fetch_clocks);
-        self.icache.tail = self.data_clocks;
+        if self.data_clocks != 0 {
+            self.icache.tail = (self.data_clocks / 2).min(OVERLAP);
+        }
         if taken && self.cacr & 1 == 0 {
             let target = self.pc & self.address_mask & !3;
             for i in 0..REFILL_LONGS {

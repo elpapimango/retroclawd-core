@@ -784,7 +784,12 @@ impl Cpu {
             Err(Exc::Stop) => {}
             Err(e) => self.process(bus, e),
         }
-        self.clocks.max(if self.timed() { 1 } else { 4 })
+        // with timing on, an instruction hidden under an earlier access costs nothing
+        if self.timed() {
+            self.clocks
+        } else {
+            self.clocks.max(4)
+        }
     }
 
     fn trace_exception<B: Bus>(&mut self, bus: &mut B) {
