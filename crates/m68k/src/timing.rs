@@ -21,6 +21,10 @@ const REFILL_LONGS: u32 = 3;
 /// How much of an instruction's execution can run under the previous instruction's last data access.
 const OVERLAP: u32 = 2;
 
+fn bit_field(op: u16) -> bool {
+    op >> 12 == 0xE && op & 0x08C0 == 0x08C0
+}
+
 /// What an instruction costs besides its bus accesses, in 68020 clocks, measured against the reference (retroclawd's
 /// `machines/amiga/docs/hardware-facts.md` CT1); what no probe measured costs 2.
 fn execution_clocks(op: u16, taken: bool) -> u32 {
@@ -40,7 +44,7 @@ fn execution_clocks(op: u16, taken: bool) -> u32 {
         }
         8 if op & 0x00C0 == 0x00C0 => 36,   // DIVU.W, DIVS.W
         0xC if op & 0x00C0 == 0x00C0 => 22, // MULU.W, MULS.W
-        0xE if op & 0x08C0 == 0x08C0 => 1,  // bit fields
+        0xE if bit_field(op) => 6,
         _ => 2,
     }
 }
@@ -103,6 +107,10 @@ impl Cpu {
         let taken = self.pc != self.fetch_end;
         let mut exec = execution_clocks(self.opcode, taken);
         exec = exec.saturating_sub(self.icache.tail.min(OVERLAP));
+        // a bit field works on its operand while it is still coming in
+        if bit_field(self.opcode) {
+            exec = exec.saturating_sub(self.data_clocks);
+        }
         self.clocks += exec.saturating_sub(self.fetch_clocks);
         self.icache.tail = self.data_clocks;
         if taken && self.cacr & 1 == 0 {

@@ -249,7 +249,7 @@ fn execution_costs_follow_the_reference() {
     assert_eq!(execution(&[0x6002], 0), 2, "bra.s");
     assert_eq!(execution(&[0x4A83], 0), 2, "tst.l d3");
     assert_eq!(execution(&[0x2200], 0), 2, "move.l d0,d1");
-    assert_eq!(execution(&[0xE9D0, 0x1008], 0), 1, "bfextu (a0){{0:8}},d1");
+    assert_eq!(execution(&[0xE9D0, 0x1008], 0), 6, "bfextu (a0){{0:8}},d1");
     // plain moves to and from memory cost their accesses only (0 here; a step is at least 1)
     assert_eq!(execution(&[MOVE_L_A0_D1], 0), 1, "move.l (a0),d1");
     assert_eq!(execution(&[0x48D0, 0x00FC], 0), 1, "movem.l d2-d7,(a0)");
@@ -276,6 +276,22 @@ fn a_data_access_hides_part_of_the_next_instruction() {
     // the second time round, everything cached: the read, then dbf's 4 less 2
     assert_eq!(c.step(&mut ram), 3);
     assert_eq!(c.step(&mut ram), 2);
+}
+
+#[test]
+fn a_bit_field_runs_alongside_its_own_read() {
+    // bfextu (a0){0:8},d1 : 6 clocks of work, 5 of them under a 5 clock read
+    let run = |cost| {
+        let mut ram = Ram::new(cost);
+        ram.put(0x100, &[0xE9D0, 0x1008, 0x60FA]);
+        let mut c = cpu(Model::M68020, 0x100, true);
+        c.cacr = 1;
+        c.step(&mut ram);
+        c.step(&mut ram);
+        c.step(&mut ram)
+    };
+    assert_eq!(run(3), 6, "the work is longer than the read");
+    assert_eq!(run(8), 8, "the read is longer than the work");
 }
 
 #[test]
