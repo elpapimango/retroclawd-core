@@ -83,6 +83,11 @@ pub enum CoprocessorResult {
 pub trait Bus {
     fn read(&mut self, addr: u32, size: Size, fc: u8) -> u32;
     fn write(&mut self, addr: u32, size: Size, value: u32, fc: u8);
+    /// The clocks one access takes, asked only with `Cpu::timing` on: the logical address (masked), its size, whether it is a
+    /// write, and the clocks the instruction has taken so far (so a machine can tell where its video beam is).
+    fn access_clocks(&mut self, _addr: u32, _size: Size, _write: bool, _elapsed: u32) -> u32 {
+        4
+    }
     fn iack(&mut self, _level: u8) -> Iack {
         Iack::Autovector
     }
@@ -165,6 +170,9 @@ pub struct Cpu {
     pub pc: u32,
     pub(crate) sr: u16,
     pub model: Model,
+    /// 68020 timing (see `timing`): off, `step` returns the flat estimate of 4 clocks an access.
+    #[serde(default)]
+    pub timing: bool,
     /// The address lines that exist: every access address is ANDed with it (the 68008: 22 lines, `0x3F_FFFF`; the 48-pin
     /// package has 20, `0xF_FFFF`). `0xFFFF_FFFF` for the other models.
     pub address_mask: u32,
@@ -219,6 +227,7 @@ impl Cpu {
             pc: 0,
             sr: SR_S | SR_I,
             model,
+            timing: false,
             address_mask: if model == Model::M68008 {
                 0x3F_FFFF
             } else {
@@ -326,7 +335,7 @@ impl Cpu {
         size: Size,
         fc: u8,
     ) -> Result<u32, Exc> {
-        self.clocks += 4;
+        self.charge(bus, addr, size, false);
         if size == Size::B {
             let p = self.tr(bus, addr, fc, false)?;
             return Ok(bus.read(p, size, fc) & 0xFF);
@@ -375,7 +384,7 @@ impl Cpu {
         value: u32,
         fc: u8,
     ) -> Result<(), Exc> {
-        self.clocks += 4;
+        self.charge(bus, addr, size, true);
         self.last_write = (value, size.bytes() as u8);
         if size == Size::B {
             let p = self.tr(bus, addr, fc, true)?;
