@@ -154,7 +154,9 @@ fn cache_off_refetches_a_loop_each_time() {
     let mut c = cpu(Model::M68020, 0x100, true);
     c.d[0] = 10;
     for _ in 0..3 {
-        assert_eq!(calls_at(&mut c, &mut ram, 0x100), 1);
+        // the loop's own longword again, then the refill's three
+        assert_eq!(calls_at(&mut c, &mut ram, 0x100), 4);
+        assert_eq!(ram.calls[0].0, 0x100);
     }
 }
 
@@ -220,4 +222,67 @@ fn the_cache_survives_serialization() {
     let text = serde_json::to_string(&c).unwrap();
     let mut d: Cpu = serde_json::from_str(&text).unwrap();
     assert_eq!(calls_at(&mut d, &mut ram, 0x100), 0);
+}
+
+// ---- execution costs ----
+
+/// The clocks of one instruction with a bus that costs nothing: its execution alone.
+fn execution(words: &[u16], d0: u32) -> u32 {
+    let mut ram = Ram::new(0);
+    ram.put(0x100, words);
+    let mut c = cpu(Model::M68020, 0x100, true);
+    c.cacr = 1;
+    c.d[0] = d0;
+    c.d[1] = 3;
+    c.d[2] = 100_000;
+    c.step(&mut ram)
+}
+
+#[test]
+fn execution_costs_follow_the_reference() {
+    assert_eq!(execution(&DBF_SELF, 10), 4, "dbf taken");
+    assert_eq!(execution(&DBF_SELF, 0), 6, "dbf expired");
+    assert_eq!(execution(&[0xD481], 0), 2, "add.l d1,d2");
+    assert_eq!(execution(&[0xC4C1], 0), 22, "mulu.w d1,d2");
+    assert_eq!(execution(&[0x84C1], 0), 36, "divu.w d1,d2");
+    assert_eq!(execution(&[0xE189], 0), 2, "lsl.l #8,d1");
+    assert_eq!(execution(&[0x6002], 0), 2, "bra.s");
+    assert_eq!(execution(&[0x4A83], 0), 2, "tst.l d3");
+    assert_eq!(execution(&[0x2200], 0), 2, "move.l d0,d1");
+    assert_eq!(execution(&[0xE9D0, 0x1008], 0), 1, "bfextu (a0){{0:8}},d1");
+    // plain moves to and from memory cost their accesses only (0 here; a step is at least 1)
+    assert_eq!(execution(&[MOVE_L_A0_D1], 0), 1, "move.l (a0),d1");
+    assert_eq!(execution(&[0x48D0, 0x00FC], 0), 1, "movem.l d2-d7,(a0)");
+}
+
+#[test]
+fn a_fetch_hides_execution() {
+    let mut ram = Ram::new(3);
+    ram.put(0x100, &[0xD481, 0xD481]);
+    let mut c = cpu(Model::M68020, 0x100, true);
+    assert_eq!(c.step(&mut ram), 3, "the fetch is longer than the add");
+    assert_eq!(c.step(&mut ram), 2, "the second add came with it");
+}
+
+#[test]
+fn a_data_access_hides_part_of_the_next_instruction() {
+    let mut ram = Ram::new(3);
+    ram.put(0x100, &[MOVE_L_A0_D1, 0x51C8, 0xFFFC]);
+    let mut c = cpu(Model::M68020, 0x100, true);
+    c.cacr = 1;
+    c.d[0] = 10;
+    c.step(&mut ram);
+    c.step(&mut ram);
+    // the second time round, everything cached: the read, then dbf's 4 less 2
+    assert_eq!(c.step(&mut ram), 3);
+    assert_eq!(c.step(&mut ram), 2);
+}
+
+#[test]
+fn a_taken_branch_refills_when_the_cache_is_off() {
+    let mut ram = Ram::new(3);
+    ram.put(0x100, &[0x60FE]); // bra.s self
+    let mut c = cpu(Model::M68020, 0x100, true);
+    assert_eq!(c.step(&mut ram), 12);
+    assert_eq!(ram.calls.len(), 4);
 }

@@ -12,6 +12,37 @@ pub(crate) struct ICache {
     valid: u64,
     /// The longword just fetched whose second word has not been used yet.
     held: Option<u32>,
+    /// The clocks of the last data access, under which the next instruction can start (at most `OVERLAP`).
+    tail: u32,
+}
+
+/// Longword fetches a taken branch costs beyond the target's own with the cache off (the pipeline refilling; no queue is modelled).
+const REFILL_LONGS: u32 = 3;
+/// How much of an instruction's execution can run under the previous instruction's last data access.
+const OVERLAP: u32 = 2;
+
+/// What an instruction costs besides its bus accesses, in 68020 clocks, measured against the reference (retroclawd's
+/// `machines/amiga/docs/hardware-facts.md` CT1); what no probe measured costs 2.
+fn execution_clocks(op: u16, taken: bool) -> u32 {
+    let mode = (op >> 3) & 7;
+    // a memory operand: any mode past the registers but the immediate
+    let memory = mode >= 2 && !(mode == 7 && op & 7 == 4);
+    match op >> 12 {
+        // MOVE and MOVEA: to or from memory they cost their accesses only
+        1..=3 if memory || (op >> 6) & 7 >= 2 => 0,
+        4 if op & 0xFB80 == 0x4880 && mode >= 2 => 0, // MOVEM
+        5 if op & 0xF0F8 == 0x50C8 => {
+            if taken {
+                4
+            } else {
+                6
+            }
+        }
+        8 if op & 0x00C0 == 0x00C0 => 36,   // DIVU.W, DIVS.W
+        0xC if op & 0x00C0 == 0x00C0 => 22, // MULU.W, MULS.W
+        0xE if op & 0x08C0 == 0x08C0 => 1,  // bit fields
+        _ => 2,
+    }
 }
 
 impl ICache {
@@ -55,7 +86,9 @@ impl Cpu {
         if self.cacr & 1 != 0 && self.icache.hit(long, tag) {
             return;
         }
-        self.clocks += bus.access_clocks(long, Size::L, false, self.clocks);
+        let n = bus.access_clocks(long, Size::L, false, self.clocks);
+        self.clocks += n;
+        self.fetch_clocks += n;
         if self.cacr & 3 == 1 {
             self.icache.fill(long, tag);
         }
@@ -64,12 +97,32 @@ impl Cpu {
         }
     }
 
+    /// Adds an executed instruction's own time to its accesses: execution runs alongside the fetches, so only what they do
+    /// not cover is added; a taken branch refills with the cache off.
+    pub(crate) fn finish_timing<B: Bus>(&mut self, bus: &mut B) {
+        let taken = self.pc != self.fetch_end;
+        let mut exec = execution_clocks(self.opcode, taken);
+        exec = exec.saturating_sub(self.icache.tail.min(OVERLAP));
+        self.clocks += exec.saturating_sub(self.fetch_clocks);
+        self.icache.tail = self.data_clocks;
+        if taken && self.cacr & 1 == 0 {
+            let target = self.pc & self.address_mask & !3;
+            for i in 0..REFILL_LONGS {
+                let a = target.wrapping_add(4 * i) & self.address_mask;
+                self.clocks += bus.access_clocks(a, Size::L, false, self.clocks);
+            }
+            self.icache.held = None;
+        }
+    }
+
     /// The clocks of one data access, added to the instruction's.
     pub(crate) fn charge<B: Bus>(&mut self, bus: &mut B, addr: u32, size: Size, write: bool) {
-        self.clocks += if self.timed() {
-            bus.access_clocks(addr & self.address_mask, size, write, self.clocks)
+        if self.timed() {
+            let n = bus.access_clocks(addr & self.address_mask, size, write, self.clocks);
+            self.clocks += n;
+            self.data_clocks = n;
         } else {
-            4
-        };
+            self.clocks += 4;
+        }
     }
 }

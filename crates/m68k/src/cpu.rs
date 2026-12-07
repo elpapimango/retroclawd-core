@@ -202,6 +202,16 @@ pub struct Cpu {
     pub(crate) trace_pending: bool,
     #[serde(skip)]
     pub(crate) clocks: u32,
+    /// With timing on, for the instruction being run: its opcode, the end of the words fetched, the clocks of its fetches
+    /// and of its last data access.
+    #[serde(skip)]
+    pub(crate) opcode: u16,
+    #[serde(skip)]
+    pub(crate) fetch_end: u32,
+    #[serde(skip)]
+    pub(crate) fetch_clocks: u32,
+    #[serde(skip)]
+    pub(crate) data_clocks: u32,
     #[serde(skip)]
     pub(crate) fault: Option<(u32, bool)>,
     #[serde(skip)]
@@ -252,6 +262,10 @@ impl Cpu {
             insn_pc: 0,
             trace_pending: false,
             clocks: 0,
+            opcode: 0,
+            fetch_end: 0,
+            fetch_clocks: 0,
+            data_clocks: 0,
             fault: None,
             last_write: (0, 1),
             snapshot: None,
@@ -464,6 +478,10 @@ impl Cpu {
             self.read_mem(bus, pc, Size::W, fc)? as u16
         };
         self.pc = pc.wrapping_add(2);
+        if pc == self.insn_pc {
+            self.opcode = v;
+        }
+        self.fetch_end = self.pc;
         Ok(v)
     }
 
@@ -715,6 +733,8 @@ impl Cpu {
     /// Runs one instruction (or takes one interrupt) and returns an estimate of the clocks it took.
     pub fn step<B: Bus>(&mut self, bus: &mut B) -> u32 {
         self.clocks = 0;
+        self.fetch_clocks = 0;
+        self.data_clocks = 0;
         if self.halted {
             return 4;
         }
@@ -754,6 +774,9 @@ impl Cpu {
         let result = self.execute(bus);
         match result {
             Ok(()) => {
+                if self.timed() {
+                    self.finish_timing(bus);
+                }
                 if trace && !self.stopped {
                     self.trace_exception(bus);
                 }
@@ -761,7 +784,7 @@ impl Cpu {
             Err(Exc::Stop) => {}
             Err(e) => self.process(bus, e),
         }
-        self.clocks.max(4)
+        self.clocks.max(if self.timed() { 1 } else { 4 })
     }
 
     fn trace_exception<B: Bus>(&mut self, bus: &mut B) {
