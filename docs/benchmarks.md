@@ -32,7 +32,21 @@ requires it):
 ```
 cargo build --profile profiling -p cpu-bench
 samply record --save-only --unstable-presymbolicate -o target/cpu-bench/z80.json.gz -- target/profiling/cpu-bench --only z80//mixed
+python tools/profile_summary.py target/cpu-bench/z80.json.gz      # no administrator needed
 ```
+
+The summary reads the names from the program's PDB (samply's own come out as `fun_1234`), so do not rebuild between the two.
+`samply load FILE` shows the same recording in a browser, without names for the same reason.
+
+### Where three cores spend their time (`mixed`, 2026-12-08)
+
+| Row | In the core | Largest parts |
+|---|---|---|
+| `z80//mixed` | 75 % | `step` 26 %, `ldir` 9 %, `alu_a_r` 7 %, `reg_get` 4 %, `ld_r_r` 4 %, `refresh` 3 % |
+| `mc68000//mixed` | 61 % | `read_loc` 11 %, `step` 10 %, `op_arith_q` 5 %, `OpPattern::matches` 4 %, `idle` 4 % |
+| `m68k/68020 timing/mixed` | 76 % | `execute` 10 %, `fetch_word` 9 %, `step` 8 %, `charge_fetch` 5 %, `timing::execution_clocks` 5 %, `timed` and `finish_timing` 3 % each |
+
+The rest is Windows (starting the fifteen processes) and the benchmark's own loop and RAM.
 
 ## Reference table
 
