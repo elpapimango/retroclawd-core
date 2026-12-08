@@ -38,3 +38,10 @@ fn a_row_is_measured_and_shown() {
     let (ok, said) = run(&["--quick", "--only", "z80//alu"]);
     assert!(ok && said.contains("z80") && said.contains("alu"), "{said}");
 }
+
+#[test]
+fn a_quick_run_is_not_saved() {
+    let (ok, said) = run(&["--quick", "--save", "never-quick.tsv"]);
+    assert!(!ok && said.contains("--quick"), "{said}");
+    assert!(!std::path::Path::new("never-quick.tsv").exists());
+}

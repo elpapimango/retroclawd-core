@@ -107,6 +107,9 @@ fn processes(o: &Options, rounds: usize) -> Result<BTreeMap<Key, Vec<Sample>>, S
 
 fn run() -> Result<(), String> {
     let o = options(std::env::args().skip(1))?;
+    if o.quick && o.save.is_some() {
+        return Err("not saving the rough numbers of --quick".into());
+    }
     if cfg!(debug_assertions) && !o.round {
         if o.save.is_some() {
             return Err("not saving the numbers of a debug build: use --release".into());

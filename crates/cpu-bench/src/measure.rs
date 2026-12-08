@@ -75,6 +75,7 @@ pub fn fastest_of(samples: &[Sample]) -> Sample {
 pub fn measure(case: &Case, instructions: u64, repeats: usize) -> Result<Sample, String> {
     let mut subject = (case.make)();
     black_box(subject.run(instructions));
+    let warm = subject.probe().passes;
     let mut seconds = Vec::with_capacity(repeats);
     let mut clocks = 0u64;
     for _ in 0..repeats.max(1) {
@@ -82,7 +83,15 @@ pub fn measure(case: &Case, instructions: u64, repeats: usize) -> Result<Sample,
         clocks += black_box(subject.run(black_box(instructions)));
         seconds.push(start.elapsed().as_secs_f64());
     }
-    check(case, &black_box(subject.probe()))?;
+    let probe = black_box(subject.probe());
+    check(case, &probe)?;
+    // count, result and PC all stay right in a CPU that halted or got stuck after some good passes
+    if probe.passes == warm {
+        return Err(format!(
+            "{}: no further pass finished while it was timed",
+            case.name()
+        ));
+    }
     let runs = seconds.len() as f64;
     let (_, spread_percent) = median_and_spread(&mut seconds);
     // sorted: the first is the fastest
@@ -100,6 +109,38 @@ pub fn measure(case: &Case, instructions: u64, repeats: usize) -> Result<Sample,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A program that made some good passes and then stopped: PC, count and result all still look right.
+    struct Halted;
+
+    impl crate::Subject for Halted {
+        fn run(&mut self, _n: u64) -> u64 {
+            0
+        }
+
+        fn probe(&self) -> crate::Probe {
+            crate::Probe {
+                pc: 0,
+                passes: 3,
+                result: 7,
+            }
+        }
+    }
+
+    #[test]
+    fn a_program_that_stops_making_passes_gets_no_speed() {
+        let case = Case {
+            core: "stub",
+            variant: "",
+            program: "halt",
+            clock_hz: None,
+            code: 0..1,
+            expected: 7,
+            make: || Box::new(Halted),
+        };
+        let error = measure(&case, 1000, 2).unwrap_err();
+        assert!(error.contains("stub//halt"), "{error}");
+    }
 
     #[test]
     fn the_fastest_run_is_reported_with_the_whole_spread() {
