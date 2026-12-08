@@ -1,6 +1,6 @@
 # CPU benchmarks: design
 
-Status: draft, waiting for approval.
+Status: approved 2026-12-08. Plan: `docs/superpowers/plans/2026-12-08-cpu-benchmarks.md`.
 
 ## Why
 
