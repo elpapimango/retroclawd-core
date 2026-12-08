@@ -54,8 +54,9 @@ beside them, so a build needs no assembler.
 **Variants:** where one core has settings that change its speed, each is its own row. Today: `m68k` as 68000, as 68020, and as 68020 with `timing` on.
 `mc68000` and `m68k` as 68000 run byte-identical programs, side by side.
 
-**Measuring:** run a fixed number of instructions, several times after a warm-up run; report the median and the spread (fastest to slowest). One thread. A run
-of everything takes about a minute.
+**Measuring** (changed while building, 2026-12-08; the first text said "median"): run a fixed number of instructions after a warm-up run, in fifteen fresh
+processes, and report the **fastest** and the spread (fastest to slowest). On the owner's PC the same program ran at half speed in some processes and not
+others (host predictor state), so the median of one process changed by up to 45 % between identical runs. One thread. A run of everything takes about a minute.
 
 **Reported per row:** million instructions per second, nanoseconds per instruction, and times real chip speed (emulated clocks per second over the chip's
 clock; the clock used is named in the table). A core whose `step` does not return clocks has no such figure.

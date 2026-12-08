@@ -1,4 +1,6 @@
-//! Timing a case: a warm-up run, then several timed runs; the middle one is reported.
+//! Timing a case: a warm-up run, then timed runs; the fastest is reported. On the host a program can run at half speed from
+//! one process to the next (what the branch and cache predictors make of it), and everything else that disturbs a run only
+//! slows it, so the command line measures each row in several fresh processes and keeps the fastest.
 
 use crate::{Case, check};
 use std::hint::black_box;
@@ -48,6 +50,24 @@ pub fn calibrate(case: &Case, target: Duration) -> u64 {
     }
 }
 
+/// The fastest of several runs of one row, with the spread of all of them.
+///
+/// # Panics
+/// `samples` is empty.
+#[must_use]
+pub fn fastest_of(samples: &[Sample]) -> Sample {
+    let mut mips: Vec<f64> = samples.iter().map(|s| s.mips).collect();
+    let (_, spread_percent) = median_and_spread(&mut mips);
+    let best = samples
+        .iter()
+        .max_by(|a, b| a.mips.total_cmp(&b.mips))
+        .expect("at least one run");
+    Sample {
+        spread_percent,
+        ..*best
+    }
+}
+
 /// Times `repeats` runs of `instructions` each.
 ///
 /// # Errors
@@ -64,13 +84,15 @@ pub fn measure(case: &Case, instructions: u64, repeats: usize) -> Result<Sample,
     }
     check(case, &black_box(subject.probe()))?;
     let runs = seconds.len() as f64;
-    let (median, spread_percent) = median_and_spread(&mut seconds);
+    let (_, spread_percent) = median_and_spread(&mut seconds);
+    // sorted: the first is the fastest
+    let fastest = seconds[0];
     Ok(Sample {
-        mips: instructions as f64 / median / 1e6,
-        ns: median * 1e9 / instructions as f64,
+        mips: instructions as f64 / fastest / 1e6,
+        ns: fastest * 1e9 / instructions as f64,
         times_real: case
             .clock_hz
-            .map(|hz| clocks as f64 / runs / median / hz as f64),
+            .map(|hz| clocks as f64 / runs / fastest / hz as f64),
         spread_percent,
     })
 }
@@ -78,6 +100,19 @@ pub fn measure(case: &Case, instructions: u64, repeats: usize) -> Result<Sample,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fastest_run_is_reported_with_the_whole_spread() {
+        let run = |mips: f64| Sample {
+            mips,
+            ns: 1000.0 / mips,
+            times_real: Some(mips / 10.0),
+            spread_percent: 0.0,
+        };
+        let s = fastest_of(&[run(80.0), run(180.0), run(85.0)]);
+        assert_eq!((s.mips, s.times_real), (180.0, Some(18.0)));
+        assert!((s.spread_percent - 100.0 / 85.0 * 100.0).abs() < 0.01);
+    }
 
     #[test]
     fn the_median_and_the_spread_of_three_runs() {

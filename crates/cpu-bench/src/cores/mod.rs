@@ -9,24 +9,30 @@ pub mod w65c816;
 pub mod z80;
 
 /// 64 KiB of RAM and nothing else.
-pub(crate) struct Flat(pub Box<[u8; 0x1_0000]>);
+pub(crate) struct Flat(pub Page);
+
+/// The RAM is part of the core's one allocation and page-aligned, so where it lies relative to the CPU's state is the same in
+/// every run (the host's cache is sensitive to that).
+#[repr(C, align(4096))]
+pub(crate) struct Page(pub [u8; 0x1_0000]);
 
 impl Flat {
     /// RAM holding `code` at `start` and the bytes 0-255 at `source` (what the memory programs copy).
     pub fn new(start: u16, code: &[u8], source: u16) -> Self {
-        let mut m = Box::new([0; 0x1_0000]);
+        let mut page = Page([0; 0x1_0000]);
+        let m = &mut page.0;
         for i in 0..0x100 {
             m[usize::from(source) + i] = i as u8;
         }
         let start = usize::from(start);
         m[start..start + code.len()].copy_from_slice(code);
-        Flat(m)
+        Flat(page)
     }
 
     /// `n` little-endian bytes at `addr`.
     pub fn le(&self, addr: usize, n: usize) -> u32 {
         (0..n)
             .rev()
-            .fold(0, |v, i| v << 8 | u32::from(self.0[addr + i]))
+            .fold(0, |v, i| v << 8 | u32::from(self.0.0[addr + i]))
     }
 }

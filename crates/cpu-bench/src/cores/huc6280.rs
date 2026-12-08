@@ -10,11 +10,11 @@ const CLOCK_HZ: u64 = 7_159_090;
 
 impl Bus for Flat {
     fn read(&mut self, addr: u32) -> u8 {
-        self.0[addr as usize & 0xFFFF]
+        self.0.0[addr as usize & 0xFFFF]
     }
 
     fn write(&mut self, addr: u32, value: u8) {
-        self.0[addr as usize & 0xFFFF] = value;
+        self.0.0[addr as usize & 0xFFFF] = value;
     }
 
     fn irq_lines(&self) -> u8 {

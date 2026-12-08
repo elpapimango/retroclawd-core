@@ -10,11 +10,11 @@ const SOURCE: u16 = 0x0300;
 
 impl Bus for Flat {
     fn read(&mut self, addr: u32) -> u8 {
-        self.0[addr as usize & 0xFFFF]
+        self.0.0[addr as usize & 0xFFFF]
     }
 
     fn write(&mut self, addr: u32, value: u8) {
-        self.0[addr as usize & 0xFFFF] = value;
+        self.0.0[addr as usize & 0xFFFF] = value;
     }
 }
 

@@ -3,10 +3,11 @@
 
 use std::ops::Range;
 
+pub mod baseline;
 pub mod cores;
 mod measure;
 
-pub use measure::{Sample, calibrate, measure, median_and_spread};
+pub use measure::{Sample, calibrate, fastest_of, measure, median_and_spread};
 
 /// The programs every core has.
 pub const PROGRAMS: [&str; 5] = ["alu", "memory", "branch", "call", "mixed"];
