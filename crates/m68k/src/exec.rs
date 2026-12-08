@@ -970,6 +970,9 @@ impl Cpu {
                     bus.mmu_regs040(&self.regs040);
                 }
                 0x002 if m020 => {
+                    if self.model == crate::cpu::Model::M68020 {
+                        self.icache.command(v, self.caar);
+                    }
                     self.cacr = v & match self.model {
                         crate::cpu::Model::M68040 => 0x8000_8000,
                         crate::cpu::Model::M68030 => 0x3313,

@@ -83,6 +83,11 @@ pub enum CoprocessorResult {
 pub trait Bus {
     fn read(&mut self, addr: u32, size: Size, fc: u8) -> u32;
     fn write(&mut self, addr: u32, size: Size, value: u32, fc: u8);
+    /// The clocks one access takes, asked only with `Cpu::timing` on: the logical address (masked), its size, whether it is a
+    /// write, and the clocks the instruction has taken so far (so a machine can tell where its video beam is).
+    fn access_clocks(&mut self, _addr: u32, _size: Size, _write: bool, _elapsed: u32) -> u32 {
+        4
+    }
     fn iack(&mut self, _level: u8) -> Iack {
         Iack::Autovector
     }
@@ -165,6 +170,11 @@ pub struct Cpu {
     pub pc: u32,
     pub(crate) sr: u16,
     pub model: Model,
+    /// 68020 timing (see `timing`): off, `step` returns the flat estimate of 4 clocks an access.
+    #[serde(default)]
+    pub timing: bool,
+    #[serde(default)]
+    pub(crate) icache: crate::timing::ICache,
     /// The address lines that exist: every access address is ANDed with it (the 68008: 22 lines, `0x3F_FFFF`; the 48-pin
     /// package has 20, `0xF_FFFF`). `0xFFFF_FFFF` for the other models.
     pub address_mask: u32,
@@ -192,6 +202,16 @@ pub struct Cpu {
     pub(crate) trace_pending: bool,
     #[serde(skip)]
     pub(crate) clocks: u32,
+    /// With timing on, for the instruction being run: its opcode, the end of the words fetched, the clocks of its fetches
+    /// and of its last data access.
+    #[serde(skip)]
+    pub(crate) opcode: u16,
+    #[serde(skip)]
+    pub(crate) fetch_end: u32,
+    #[serde(skip)]
+    pub(crate) fetch_clocks: u32,
+    #[serde(skip)]
+    pub(crate) data_clocks: u32,
     #[serde(skip)]
     pub(crate) fault: Option<(u32, bool)>,
     #[serde(skip)]
@@ -219,6 +239,8 @@ impl Cpu {
             pc: 0,
             sr: SR_S | SR_I,
             model,
+            timing: false,
+            icache: Default::default(),
             address_mask: if model == Model::M68008 {
                 0x3F_FFFF
             } else {
@@ -240,6 +262,10 @@ impl Cpu {
             insn_pc: 0,
             trace_pending: false,
             clocks: 0,
+            opcode: 0,
+            fetch_end: 0,
+            fetch_clocks: 0,
+            data_clocks: 0,
             fault: None,
             last_write: (0, 1),
             snapshot: None,
@@ -326,7 +352,12 @@ impl Cpu {
         size: Size,
         fc: u8,
     ) -> Result<u32, Exc> {
-        self.clocks += 4;
+        self.charge(bus, addr, size, false);
+        self.read_raw(bus, addr, size, fc)
+    }
+
+    /// `read_mem` without its clocks.
+    fn read_raw<B: Bus>(&mut self, bus: &mut B, addr: u32, size: Size, fc: u8) -> Result<u32, Exc> {
         if size == Size::B {
             let p = self.tr(bus, addr, fc, false)?;
             return Ok(bus.read(p, size, fc) & 0xFF);
@@ -375,7 +406,7 @@ impl Cpu {
         value: u32,
         fc: u8,
     ) -> Result<(), Exc> {
-        self.clocks += 4;
+        self.charge(bus, addr, size, true);
         self.last_write = (value, size.bytes() as u8);
         if size == Size::B {
             let p = self.tr(bus, addr, fc, true)?;
@@ -440,8 +471,17 @@ impl Cpu {
     pub(crate) fn fetch_word<B: Bus>(&mut self, bus: &mut B) -> Result<u16, Exc> {
         let fc = self.prog_fc();
         let pc = self.pc;
-        let v = self.read_mem(bus, pc, Size::W, fc)? as u16;
+        let v = if self.timed() {
+            self.charge_fetch(bus, pc);
+            self.read_raw(bus, pc, Size::W, fc)? as u16
+        } else {
+            self.read_mem(bus, pc, Size::W, fc)? as u16
+        };
         self.pc = pc.wrapping_add(2);
+        if pc == self.insn_pc {
+            self.opcode = v;
+        }
+        self.fetch_end = self.pc;
         Ok(v)
     }
 
@@ -678,6 +718,7 @@ impl Cpu {
         self.sfc = 0;
         self.dfc = 0;
         self.cacr = 0;
+        self.icache = Default::default();
         self.stopped = false;
         self.halted = false;
         let hi = bus.read(0, Size::W, 5) & 0xFFFF;
@@ -692,6 +733,8 @@ impl Cpu {
     /// Runs one instruction (or takes one interrupt) and returns an estimate of the clocks it took.
     pub fn step<B: Bus>(&mut self, bus: &mut B) -> u32 {
         self.clocks = 0;
+        self.fetch_clocks = 0;
+        self.data_clocks = 0;
         if self.halted {
             return 4;
         }
@@ -731,6 +774,9 @@ impl Cpu {
         let result = self.execute(bus);
         match result {
             Ok(()) => {
+                if self.timed() {
+                    self.finish_timing(bus);
+                }
                 if trace && !self.stopped {
                     self.trace_exception(bus);
                 }
@@ -738,7 +784,12 @@ impl Cpu {
             Err(Exc::Stop) => {}
             Err(e) => self.process(bus, e),
         }
-        self.clocks.max(4)
+        // with timing on, an instruction hidden under an earlier access costs nothing
+        if self.timed() {
+            self.clocks
+        } else {
+            self.clocks.max(4)
+        }
     }
 
     fn trace_exception<B: Bus>(&mut self, bus: &mut B) {

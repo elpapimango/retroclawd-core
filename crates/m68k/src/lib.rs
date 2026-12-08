@@ -22,6 +22,7 @@ pub mod disassemble;
 mod ea;
 mod exec;
 mod fields;
+mod timing;
 
 pub use cpu::{Bus, BusFault, CoprocessorResult, Cpu, CpuFault, Iack, Model, Regs040, Size};
 pub use ea::CpOperand;
