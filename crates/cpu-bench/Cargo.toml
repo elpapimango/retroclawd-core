@@ -13,3 +13,5 @@ huc6280 = { package = "rc-huc6280", path = "../huc6280" }
 spc700 = { package = "rc-spc700", path = "../spc700" }
 w65c816 = { package = "rc-w65c816", path = "../w65c816" }
 z80 = { package = "rc-z80", path = "../z80" }
+m68k = { package = "rc-m68k", path = "../m68k" }
+mc68000 = { package = "rc-mc68000", path = "../mc68000" }

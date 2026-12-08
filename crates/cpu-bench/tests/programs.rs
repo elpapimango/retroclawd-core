@@ -60,6 +60,26 @@ fn every_core_is_measured() {
     let cores: BTreeSet<&str> = cases().iter().map(|c| c.core).collect();
     assert_eq!(
         cores,
-        BTreeSet::from(["huc6280", "mos6502", "spc700", "w65c816", "z80"])
+        BTreeSet::from([
+            "huc6280", "m68k", "mc68000", "mos6502", "spc700", "w65c816", "z80"
+        ])
     );
+}
+
+/// The two 68k cores must do the same work on the same bytes, or their rows do not compare.
+#[test]
+fn the_68000_rows_run_identical_code() {
+    let all = cases();
+    for program in PROGRAMS {
+        let probe = |core: &str, variant: &str| {
+            let case = all
+                .iter()
+                .find(|c| c.core == core && c.variant == variant && c.program == program)
+                .unwrap_or_else(|| panic!("no case {core}/{variant}/{program}"));
+            let mut s = (case.make)();
+            s.run(200_000);
+            s.probe()
+        };
+        assert_eq!(probe("mc68000", ""), probe("m68k", "68000"), "{program}");
+    }
 }
