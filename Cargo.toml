@@ -5,3 +5,9 @@ members = ["crates/*"]
 [profile.release]
 strip = true
 opt-level = 3
+
+# release with symbols, for a profiler: `cargo build --profile profiling -p cpu-bench`
+[profile.profiling]
+inherits = "release"
+strip = false
+debug = true

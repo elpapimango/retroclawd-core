@@ -23,6 +23,11 @@ Every crate is published on crates.io as `rc-<name>` and imported under its shor
 
 The FPU, PMMU, SA-1 and Super FX semantics (and the SA-1's bus wait clocks) are `[H?]`: written from documentation, with no reference to compare them with.
 
+## Speed
+
+`cargo run --release -p cpu-bench` measures every CPU core; numbers, comparing and profiling are in
+[`docs/benchmarks.md`](docs/benchmarks.md).
+
 ## Use
 
 ```toml

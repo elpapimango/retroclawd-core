@@ -1,6 +1,6 @@
 # CPU benchmarks: design
 
-Status: approved 2026-12-08. Plan: `docs/superpowers/plans/2026-12-08-cpu-benchmarks.md`.
+Status: approved 2026-12-08; part one built (see `docs/benchmarks.md`), profiles waiting for an administrator recording. Plan: `docs/superpowers/plans/2026-12-08-cpu-benchmarks.md`.
 
 ## Why
 
