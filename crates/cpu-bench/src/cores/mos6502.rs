@@ -1,14 +1,13 @@
 //! The NMOS 6502 over 64 KiB. Every program ends its pass by counting it in `$F0-$F2` and starts again; its result is at `$F8`.
 
+use super::Flat;
 use crate::{Case, Probe, Subject};
 use ::mos6502::{Bus, Cpu};
 
 const START: u16 = 0x0200;
 const CLOCK_HZ: u64 = 985_248;
 
-struct Ram(Box<[u8; 0x1_0000]>);
-
-impl Bus for Ram {
+impl Bus for Flat {
     fn read(&mut self, addr: u16) -> u8 {
         self.0[usize::from(addr)]
     }
@@ -20,7 +19,7 @@ impl Bus for Ram {
 
 struct Core {
     cpu: Cpu,
-    ram: Ram,
+    ram: Flat,
 }
 
 impl Subject for Core {
@@ -33,11 +32,10 @@ impl Subject for Core {
     }
 
     fn probe(&self) -> Probe {
-        let m = &self.ram.0;
         Probe {
             pc: u32::from(self.cpu.pc),
-            passes: u32::from_le_bytes([m[0xF0], m[0xF1], m[0xF2], 0]),
-            result: u32::from(m[0xF8]),
+            passes: self.ram.le(0xF0, 3),
+            result: self.ram.le(0xF8, 1),
         }
     }
 }
@@ -97,7 +95,7 @@ fn call(subs: u16) -> Vec<u8> {
 }
 
 /// The body of a program; `subs` is where the subroutines will be.
-fn body(program: &str, subs: u16) -> Vec<u8> {
+pub(super) fn body(program: &str, subs: u16) -> Vec<u8> {
     let sta = |zp: u8| [0x85, zp];
     match program {
         "alu" => [ALU, &sta(0xF8)].concat(),
@@ -121,28 +119,27 @@ fn body(program: &str, subs: u16) -> Vec<u8> {
     }
 }
 
-/// Count the pass and jump back.
-fn tail() -> Vec<u8> {
+/// Count the pass and jump back to `start`.
+fn tail(start: u16) -> Vec<u8> {
     let mut code = vec![
         0xE6, 0xF0, 0xD0, 0x06, 0xE6, 0xF1, 0xD0, 0x02, 0xE6, 0xF2, 0x4C,
     ];
-    code.extend(START.to_le_bytes());
+    code.extend(start.to_le_bytes());
     code
 }
 
+/// A whole program: `body` (told where the subroutines are), the pass count and the subroutines.
+pub(super) fn assemble(start: u16, body: impl Fn(u16) -> Vec<u8>) -> Vec<u8> {
+    let subs = start + (body(0).len() + tail(start).len()) as u16;
+    [body(subs), tail(start), subroutines(subs)].concat()
+}
+
 fn image(program: &str) -> Vec<u8> {
-    let subs = START + (body(program, 0).len() + tail().len()) as u16;
-    [body(program, subs), tail(), subroutines(subs)].concat()
+    assemble(START, |subs| body(program, subs))
 }
 
 fn load(program: &str) -> Box<dyn Subject> {
-    let mut ram = Ram(Box::new([0; 0x1_0000]));
-    for i in 0..0x100 {
-        ram.0[0x300 + i] = i as u8;
-    }
-    let code = image(program);
-    let start = usize::from(START);
-    ram.0[start..start + code.len()].copy_from_slice(&code);
+    let ram = Flat::new(START, &image(program), 0x0300);
     let mut cpu = Cpu::new();
     cpu.pc = START;
     cpu.sp = 0xFF;

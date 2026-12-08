@@ -54,3 +54,12 @@ fn a_program_that_has_left_its_code_fails_the_check() {
         );
     }
 }
+
+#[test]
+fn every_core_is_measured() {
+    let cores: BTreeSet<&str> = cases().iter().map(|c| c.core).collect();
+    assert_eq!(
+        cores,
+        BTreeSet::from(["huc6280", "mos6502", "spc700", "w65c816", "z80"])
+    );
+}

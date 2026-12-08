@@ -51,7 +51,16 @@ impl Case {
 
 #[must_use]
 pub fn cases() -> Vec<Case> {
-    cores::mos6502::cases()
+    [
+        cores::z80::cases(),
+        cores::mos6502::cases(),
+        cores::huc6280::cases(),
+        cores::spc700::cases(),
+        cores::w65c816::cases(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// Whether the program is still where it should be and doing what it should.
