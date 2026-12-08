@@ -3,8 +3,8 @@
 
     python tools/profile_summary.py PROFILE.json.gz [--top 25]
 
-"Self time": the function the CPU was in, inlined functions told apart; standard library code counts for the function it is
-inlined into. The programs must still be the files that were recorded (their symbols are read now: `samply record` writes
+The function list is self time: where the CPU was, inlined functions told apart. Standard library code (hash maps, locks,
+`memcpy`, 128-bit division) counts for the crate that called it, and is shown as `function <- caller`. The programs must still be the files that were recorded (their symbols are read now: `samply record` writes
 only placeholder names, the profile naming the PDB without its folder).
 """
 import argparse
@@ -16,11 +16,13 @@ import os
 import struct
 import sys
 
-STD = ("core::", "alloc::", "std::", "compiler_builtins::")
+STD = ("core::", "alloc::", "std::", "compiler_builtins::", "hashbrown::")
+RUNTIME = ("vcruntime", "ucrtbase")  # Windows' C library: memcpy and friends
+DEPTH = 24
 
 
-def self_time(profile):
-    """{(lib index, address in it): CPU microseconds spent with that as the innermost frame}."""
+def stack_time(profile):
+    """{call stack as ((lib index, address in it), ...) innermost first: CPU microseconds spent there}."""
     total = collections.Counter()
     for t in profile["threads"]:
         samples, stacks, frames = t["samples"], t["stackTable"], t["frameTable"]
@@ -28,23 +30,40 @@ def self_time(profile):
         for stack, cpu in zip(samples["stack"], used):
             if not cpu:
                 continue
-            key = (None, None)
-            if stack is not None:
+            chain = []
+            while stack is not None and len(chain) < DEPTH:
                 frame = stacks["frame"][stack]
                 resource = t["funcTable"]["resource"][frames["func"][frame]]
                 if resource >= 0:
-                    key = (t["resourceTable"]["lib"][resource], frames["address"][frame])
-            total[key] += cpu
+                    chain.append((t["resourceTable"]["lib"][resource], frames["address"][frame]))
+                stack = stacks["prefix"][stack]
+            total[tuple(chain)] += cpu
     return dict(total)
 
 
+def crate_of(name):
+    """The crate a function belongs to, or None for the standard library."""
+    path = name.removeprefix("enum2$<")
+    if path.startswith(STD):
+        return None
+    return path.split("::")[0].split("<")[0] or path
+
+
 def owner(names):
-    """(crate, function) of one sample, from the functions at its address, innermost first."""
+    """(crate, function) from functions listed innermost first: the first that is not the standard library's."""
     for name in names:
-        if not name.startswith(STD):
-            crate = name.removeprefix("enum2$<").split("::")[0].split("<")[0]
-            return crate or name, name
+        crate = crate_of(name)
+        if crate:
+            return crate, name
     return "std", names[0]
+
+
+def attribute(frames):
+    """(crate, label) of one call stack: `frames` is a list per address, innermost first, of the functions there."""
+    crate, function = owner([n for names in frames for n in names])
+    if any(crate_of(n) for n in frames[0]) or crate == "std":
+        return crate, owner(frames[0])[1]
+    return crate, f"{frames[0][0]} <- {function}"
 
 
 def outside(library):
@@ -119,27 +138,39 @@ def main():
     a = ap.parse_args()
     with gzip.open(a.profile) as f:
         profile = json.load(f)
-    times = self_time(profile)
+    times = stack_time(profile)
     total = sum(times.values())
     if not total:
         sys.exit(f"{a.profile}: no CPU time recorded")
 
-    symbols = {}
+    symbols, known = {}, {}
+
+    def names(lib, rva):
+        """The functions at an address of our own program; for the C library its name; None for the rest of Windows."""
+        library = profile["libs"][lib]
+        name = library["name"]
+        if name.lower().startswith(RUNTIME):
+            return [f"std::{name}"]
+        if not name.lower().endswith(".exe"):
+            return None
+        if lib not in symbols:
+            path = library["path"]
+            if not os.path.exists(path) or code_id(path).lower() != library["codeId"].lower():
+                sys.exit(f"{path} is not the program that was recorded (rebuilt since?): record again")
+            symbols[lib] = Symbols(path, lib)
+        if (lib, rva) not in known:
+            # a caller's address is where it returns to: one byte back is still in the call
+            known[(lib, rva)] = symbols[lib].names(rva) or [name]
+        return known[(lib, rva)]
+
     crates, functions = collections.Counter(), collections.Counter()
-    for (lib, rva), cpu in times.items():
-        library = profile["libs"][lib] if lib is not None else None
-        name = library["name"] if library else "(unknown)"
-        key = outside(name)
-        # programs of our own: the ones whose symbols are beside them
-        if library and name.lower().endswith(".exe"):
-            if lib not in symbols:
-                path = library["path"]
-                if not os.path.exists(path) or code_id(path).lower() != library["codeId"].lower():
-                    sys.exit(f"{path} is not the program that was recorded (rebuilt since?): record again")
-                symbols[lib] = Symbols(path, lib)
-            found = symbols[lib].names(rva)
-            if found:
-                key = owner(found)
+    for chain, cpu in times.items():
+        leaf = names(*chain[0]) if chain else None
+        if leaf is None:
+            key = outside(profile["libs"][chain[0][0]]["name"] if chain else "(unknown)")
+        else:
+            frames = [leaf] + [found for found in (names(lib, rva - 1) for lib, rva in chain[1:]) if found]
+            key = attribute(frames)
         crates[key[0]] += cpu
         functions[key] += cpu
 
