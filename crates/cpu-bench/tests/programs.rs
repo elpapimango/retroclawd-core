@@ -1,0 +1,56 @@
+//! Every benchmark program runs on its core and shows that it did: a runaway program must not report a speed.
+
+use cpu_bench::{PROGRAMS, Probe, cases, check};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[test]
+fn every_case_runs_its_program() {
+    for case in cases() {
+        let mut s = (case.make)();
+        s.run(200_000);
+        check(&case, &s.probe()).unwrap();
+    }
+}
+
+#[test]
+fn every_core_has_all_five_programs() {
+    let mut found: BTreeMap<(&str, &str), BTreeSet<&str>> = BTreeMap::new();
+    for case in cases() {
+        found
+            .entry((case.core, case.variant))
+            .or_default()
+            .insert(case.program);
+    }
+    assert!(!found.is_empty());
+    for (core, programs) in found {
+        assert_eq!(programs, PROGRAMS.into_iter().collect(), "{core:?}");
+    }
+}
+
+#[test]
+fn a_program_that_has_left_its_code_fails_the_check() {
+    let case = &cases()[0];
+    let good = Probe {
+        pc: case.code.start,
+        passes: 1,
+        result: case.expected,
+    };
+    assert!(check(case, &good).is_ok());
+    for bad in [
+        Probe {
+            pc: case.code.end,
+            ..good
+        },
+        Probe { passes: 0, ..good },
+        Probe {
+            result: case.expected ^ 1,
+            ..good
+        },
+    ] {
+        let message = check(case, &bad).unwrap_err();
+        assert!(
+            message.contains(case.core) && message.contains(case.program),
+            "{message}"
+        );
+    }
+}

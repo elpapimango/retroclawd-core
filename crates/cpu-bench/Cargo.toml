@@ -1,0 +1,11 @@
+[package]
+name = "cpu-bench"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Speed measurements of the CPU cores of this workspace (not published)"
+publish = false
+
+[dependencies]
+machine = { package = "rc-machine", path = "../machine" }
+mos6502 = { package = "rc-mos6502", path = "../mos6502" }
