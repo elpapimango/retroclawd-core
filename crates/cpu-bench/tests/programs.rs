@@ -61,7 +61,7 @@ fn every_core_is_measured() {
     assert_eq!(
         cores,
         BTreeSet::from([
-            "huc6280", "m68k", "mc68000", "mos6502", "spc700", "w65c816", "z80"
+            "gsu", "huc6280", "m68k", "mc68000", "mos6502", "spc700", "w65c816", "z80"
         ])
     );
 }

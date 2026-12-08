@@ -1,5 +1,6 @@
 //! One module per core: its programs and its `Subject`. The 8 and 16-bit cores run over the same 64 KiB of flat RAM.
 
+pub mod gsu;
 pub mod huc6280;
 pub mod m68000;
 pub mod mos6502;
