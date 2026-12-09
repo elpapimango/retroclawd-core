@@ -101,3 +101,54 @@ fn a_refused_access_is_a_bus_error_on_the_68020() {
         assert!(!cpu.halted);
     }
 }
+
+fn word_at(ram: &Ram, at: u32) -> u16 {
+    u16::from_be_bytes([ram.mem[at as usize], ram.mem[at as usize + 1]])
+}
+
+fn long_at(ram: &Ram, at: u32) -> u32 {
+    u32::from(word_at(ram, at)) << 16 | u32::from(word_at(ram, at + 2))
+}
+
+#[test]
+fn a_refused_read_stacks_the_68000s_group_0_frame() {
+    // move.w $100000.l,d0 on a 68000 model of the family engine
+    let mut ram = Ram::with(&[0x3039, 0x0010, 0x0000]);
+    let mut cpu = Cpu::new(Model::M68000);
+    cpu.reset(&mut ram);
+    cpu.step(&mut ram);
+    assert_eq!(cpu.pc, HANDLER);
+    // 7 words: status word, access address, instruction register, SR, PC
+    assert_eq!(cpu.a[7], 0x8000 - 14, "a group 0 frame is 7 words");
+    assert_eq!(long_at(&ram, cpu.a[7] + 2), REFUSED, "access address");
+    assert_eq!(
+        word_at(&ram, cpu.a[7]) & 0x1F,
+        0x10 | 5,
+        "read, supervisor data"
+    );
+    assert_eq!(
+        long_at(&ram, cpu.a[7] + 10),
+        PROGRAM,
+        "the instruction's PC"
+    );
+}
+
+#[test]
+fn a_refused_read_stacks_the_68010s_format_8_frame() {
+    let mut ram = Ram::with(&[0x3039, 0x0010, 0x0000]);
+    let mut cpu = Cpu::new(Model::M68010);
+    cpu.reset(&mut ram);
+    cpu.step(&mut ram);
+    assert_eq!(cpu.pc, HANDLER);
+    assert_eq!(
+        cpu.a[7],
+        0x8000 - 64,
+        "a format 8 frame, as the address error one is built"
+    );
+    assert_eq!(
+        word_at(&ram, cpu.a[7] + 6),
+        0x8000 | 2 << 2,
+        "format 8, bus error vector"
+    );
+    assert_eq!(long_at(&ram, cpu.a[7] + 2), PROGRAM, "the instruction's PC");
+}

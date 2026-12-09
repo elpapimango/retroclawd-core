@@ -255,10 +255,9 @@ pub fn translate<B: Bus + HasPmmu>(
     Ok(w.physical)
 }
 
-/// A table descriptor. A refused read gives zero, an invalid descriptor, so the translation fails with a bus error.
-fn descriptor<B: Bus>(bus: &mut B, at: u32) -> u32 {
-    bus.read(at, Size::Long, FunctionCode::SUPERVISOR_DATA)
-        .unwrap_or(0)
+/// A word of a table descriptor; `None` when the bus refuses it (the walk ends with the bus error status, MMUSR B).
+fn descriptor<B: Bus>(bus: &mut B, at: u32) -> Option<u32> {
+    bus.read(at, Size::Long, FunctionCode::SUPERVISOR_DATA).ok()
 }
 
 /// Writes the used or modified bit back; a refused write loses it.
@@ -356,11 +355,17 @@ fn walk<B: Bus>(
         let a = table.wrapping_add(index * size);
         levels += 1;
         w.last_descriptor = a;
-        let d0 = descriptor(bus, a);
-        let d1 = if dt == 3 {
-            descriptor(bus, a.wrapping_add(4))
-        } else {
-            d0
+        let words = descriptor(bus, a).and_then(|d0| {
+            let d1 = if dt == 3 {
+                descriptor(bus, a.wrapping_add(4))?
+            } else {
+                d0
+            };
+            Some((d0, d1))
+        });
+        let Some((d0, d1)) = words else {
+            w.status |= MMUSR_B | levels as u16;
+            return w;
         };
         let ndt = d0 & 3;
         let (d_wp, d_u, d_m, d_ci) = (d0 & 4 != 0, d0 & 8 != 0, d0 & 0x10 != 0, d0 & 0x40 != 0);

@@ -516,36 +516,7 @@ impl Cpu {
                 self.fault = Some((addr, write));
                 let old = self.enter_supervisor();
                 let ipc = self.insn_pc;
-                // an address error frame: the 68000 group 0 frame is 7 words; the 010+ frames are format 8/A (zeros
-                // for the internal state, the fault address and the read/write bit where the manuals put them)
-                let r = (|| -> Result<(), Exc> {
-                    if !self.model.at_least_010() {
-                        let ir = 0u16;
-                        self.push_long(bus, ipc)?;
-                        self.push_word(bus, old)?;
-                        self.push_word(bus, ir)?;
-                        self.push_long(bus, addr)?;
-                        self.push_word(bus, if write { 0 } else { 0x10 } | self.data_fc() as u16)?;
-                    } else {
-                        let ssw: u16 = if write { 0 } else { 0x100 } | self.data_fc() as u16;
-                        let words = if self.model.at_least_020() { 12 } else { 24 };
-                        for _ in 0..words {
-                            self.push_word(bus, 0)?;
-                        }
-                        self.push_long(bus, addr)?;
-                        self.push_word(bus, ssw)?;
-                        self.push_word(bus, 0)?;
-                        let fmt: u16 = if self.model.at_least_020() {
-                            0xA000
-                        } else {
-                            0x8000
-                        };
-                        self.push_word(bus, fmt | 3 << 2)?;
-                        self.push_long(bus, ipc)?;
-                        self.push_word(bus, old)?;
-                    }
-                    Ok(())
-                })();
+                let r = self.push_fault_frame(bus, addr, write, self.data_fc(), old, ipc, 3);
                 if r.is_err() {
                     self.halted = true;
                     return;
@@ -553,6 +524,48 @@ impl Cpu {
                 self.pc = self.vector_address(bus, 3);
             }
         }
+    }
+
+    /// The frame of an address error or a refused access on a model before the 68020: the 68000's group 0 frame (7 words) or the
+    /// 68010's format 8 (zeros for the internal state, the fault address and the read/write bit where the manuals put them),
+    /// and on the 68020 and later the format A one for an address error. `vector` is the vector number the frame names.
+    #[allow(clippy::too_many_arguments)]
+    fn push_fault_frame<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        addr: u32,
+        write: bool,
+        fc: u8,
+        old: u16,
+        ipc: u32,
+        vector: u16,
+    ) -> Result<(), Exc> {
+        if !self.model.at_least_010() {
+            let ir = 0u16;
+            self.push_long(bus, ipc)?;
+            self.push_word(bus, old)?;
+            self.push_word(bus, ir)?;
+            self.push_long(bus, addr)?;
+            self.push_word(bus, if write { 0 } else { 0x10 } | u16::from(fc))?;
+        } else {
+            let ssw: u16 = if write { 0 } else { 0x100 } | u16::from(fc);
+            let words = if self.model.at_least_020() { 12 } else { 24 };
+            for _ in 0..words {
+                self.push_word(bus, 0)?;
+            }
+            self.push_long(bus, addr)?;
+            self.push_word(bus, ssw)?;
+            self.push_word(bus, 0)?;
+            let fmt: u16 = if self.model.at_least_020() {
+                0xA000
+            } else {
+                0x8000
+            };
+            self.push_word(bus, fmt | vector << 2)?;
+            self.push_long(bus, ipc)?;
+            self.push_word(bus, old)?;
+        }
+        Ok(())
     }
 
     /// An access fault: registers back to the start of the instruction, a format B frame (46 words: the header, the
@@ -609,6 +622,17 @@ impl Cpu {
                 Ok(())
             })();
             if r.is_err() {
+                self.halted = true;
+                return;
+            }
+            self.pc = self.vector_address(bus, 2);
+            return;
+        }
+        if !self.model.at_least_020() {
+            if self
+                .push_fault_frame(bus, addr, write, fc & 7, old, pc, 2)
+                .is_err()
+            {
                 self.halted = true;
                 return;
             }

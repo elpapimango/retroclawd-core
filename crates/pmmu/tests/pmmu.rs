@@ -4,6 +4,8 @@ use pmmu::{HasPmmu, Pmmu};
 struct Machine {
     mem: Vec<u8>,
     mmu: Pmmu,
+    /// A physical address whose reads the bus refuses.
+    refuse: Option<u32>,
 }
 
 impl Machine {
@@ -11,6 +13,7 @@ impl Machine {
         Machine {
             mem: vec![0; 0x2_0000],
             mmu: Pmmu::new(),
+            refuse: None,
         }
     }
     fn put32(&mut self, a: u32, v: u32) {
@@ -39,6 +42,9 @@ impl Bus for Machine {
         size: Size,
         _fc: m68k::FunctionCode,
     ) -> Result<u32, m68k::BusFault> {
+        if self.refuse == Some(addr) {
+            return Err(m68k::BusFault);
+        }
         Ok({
             let a = addr as usize;
             if a + size.bytes() as usize > self.mem.len() {
@@ -255,4 +261,23 @@ fn ptest_reports_status_and_the_descriptor_address() {
     assert_eq!(m.mmu.mmusr & 7, 2, "two levels searched");
     assert_ne!(m.mmu.mmusr & pmmu::MMUSR_W, 0, "page 1 is write protected");
     assert_eq!(cpu.a[0], 0x2004, "address of the last descriptor read");
+}
+
+#[test]
+fn a_refused_second_word_of_a_long_descriptor_is_a_bus_error() {
+    let mut m = Machine::new();
+    m.mmu.tc = TC;
+    m.mmu.crp = 0x7FFF_0003_0000_1000;
+    // level A (long format): entry 0 -> level B at $2000
+    m.put32(0x1000, 0x0003);
+    m.put32(0x1004, 0x2000);
+    m.put32(0x2000, 0x0001);
+    m.put32(0x2004, 0x8000);
+    // what the table address would be if the second word read as zero: a valid table at $0
+    m.put32(0x0000, 0x0001);
+    m.put32(0x0004, 0x7000);
+    assert_eq!(m.translate(0x0123, 5, false), Ok(0x8123));
+    m.mmu.flush_all();
+    m.refuse = Some(0x1004);
+    assert_eq!(m.translate(0x0123, 5, false), Err(BusFault));
 }
