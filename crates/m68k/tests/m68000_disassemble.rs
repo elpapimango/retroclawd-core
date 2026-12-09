@@ -2,7 +2,6 @@
 //! or an exception, the length `disassemble` reports equals how far `Cpu::step` moves the PC.
 
 use m68k::m68000::Cpu;
-use m68k::m68000::disassemble::disassemble;
 use m68k::{Bus, BusFault, FunctionCode, IackResponse, Size};
 
 const START: u32 = 0x2000;
@@ -83,4 +82,9 @@ fn lengths_match_how_far_the_core_moves_the_pc() {
         checked += 1;
     }
     assert!(checked > 40_000, "only {checked} opcodes checked");
+}
+
+/// The 68000's text, through the crate's one entry.
+fn disassemble(bytes: &[u8], pc: u32) -> (String, usize) {
+    m68k::disassemble::disassemble(bytes, pc, m68k::Model::M68000)
 }

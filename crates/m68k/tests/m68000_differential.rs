@@ -9,7 +9,6 @@
 //! disagreements are listed in `differs` (with why we keep our behaviour).
 
 use m68k::m68000::Cpu;
-use m68k::m68000::disassemble::disassemble;
 use m68k::m68000::opcodes::find;
 use m68k::{Bus, BusFault, FunctionCode, IackResponse, Size};
 
@@ -207,4 +206,9 @@ fn random_instruction_streams_match_m68k() {
             .collect::<Vec<_>>()
             .join("\n")
     );
+}
+
+/// The 68000's text, through the crate's one entry.
+fn disassemble(bytes: &[u8], pc: u32) -> (String, usize) {
+    m68k::disassemble::disassemble(bytes, pc, m68k::Model::M68000)
 }

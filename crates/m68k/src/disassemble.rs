@@ -215,6 +215,9 @@ fn reglist(mask: u32, reversed: bool) -> String {
 
 /// Disassembles the instruction at the start of `bytes`, located at `pc`, for `model`: its text and length in bytes.
 pub fn disassemble(bytes: &[u8], pc: u32, model: Model) -> (String, usize) {
+    if matches!(model, Model::M68000 | Model::M68008) {
+        return crate::m68000::disassemble::disassemble(bytes, pc);
+    }
     let mut r = Rd {
         b: bytes,
         pos: 0,
@@ -1199,7 +1202,7 @@ mod tests {
             if want.starts_with("dc.") {
                 continue;
             }
-            let (got, gl) = disassemble(&bytes, 0x1000, Model::M68000);
+            let (got, gl) = disassemble(&bytes, 0x1000, Model::M68010);
             assert_eq!((got.as_str(), gl), (want.as_str(), wl), "opcode {op:04x}");
             checked += 1;
         }
@@ -1311,7 +1314,7 @@ mod tests {
             ("move.l ([$10,a0,d1.w*4],$20),d0".into(), 8)
         );
         assert_eq!(
-            dis(&[0x2030, 0x1522, 0x0010, 0x0020], Model::M68000).0,
+            dis(&[0x2030, 0x1522, 0x0010, 0x0020], Model::M68010).0,
             "dc.w $2030"
         );
         assert_eq!(dis(&[0xE9D0, 0x0108], m), ("bfextu (a0){4:8},d0".into(), 4));

@@ -6,7 +6,7 @@
 //! (`tests/singlestep.rs`, fetched at test time).
 
 mod cpu;
-pub mod disassemble;
+pub(crate) mod disassemble;
 mod ea;
 mod exception;
 pub mod opcodes;
