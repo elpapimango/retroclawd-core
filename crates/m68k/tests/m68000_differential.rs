@@ -8,9 +8,10 @@
 //! or `m68k` runs on to an odd address without the address error the test data has, is not counted. Known
 //! disagreements are listed in `differs` (with why we keep our behaviour).
 
+use m68k::m68000::Cpu;
 use m68k::m68000::disassemble::disassemble;
 use m68k::m68000::opcodes::find;
-use m68k::m68000::{BusFault, Cpu, FunctionCode, IackResponse, M68kBus, Size};
+use m68k::{Bus, BusFault, FunctionCode, IackResponse, Size};
 
 const START: u32 = 0x2000;
 const MASK: u32 = 0xFF_FFFF;
@@ -33,11 +34,12 @@ impl Ram {
     }
 }
 
-impl M68kBus for Ram {
+impl Bus for Ram {
     fn read(&mut self, addr: u32, size: Size, _fc: FunctionCode) -> Result<u32, BusFault> {
         Ok(match size {
             Size::Byte => self.b(addr) as u32,
             Size::Word => u16::from_be_bytes([self.b(addr), self.b(addr + 1)]) as u32,
+            Size::Long => unreachable!("the 68000 has a 16-bit bus"),
         })
     }
     fn write(
@@ -53,6 +55,7 @@ impl M68kBus for Ram {
                 self.set(addr, (value >> 8) as u8);
                 self.set(addr + 1, value as u8);
             }
+            Size::Long => unreachable!("the 68000 has a 16-bit bus"),
         }
         Ok(())
     }

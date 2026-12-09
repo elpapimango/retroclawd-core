@@ -9,7 +9,7 @@
 //!     fn pmmu(&mut self) -> &mut pmmu::Pmmu { &mut self.mmu }
 //! }
 //! impl m68k::Bus for Machine {
-//!     fn translate(&mut self, addr: u32, fc: u8, write: bool) -> Result<u32, m68k::BusFault> {
+//!     fn translate(&mut self, addr: u32, fc: m68k::FunctionCode, write: bool) -> Result<u32, m68k::BusFault> {
 //!         pmmu::translate(self, addr, fc, write) // table walks read and write memory through `Bus::read/write`
 //!     }
 //!     fn coprocessor(&mut self, cpu: &mut m68k::Cpu, id: u8, op: u16) -> m68k::CoprocessorResult {
@@ -35,7 +35,7 @@
 //! restartable one; ordinary accesses restart (see `m68k::Bus::translate`).
 #![forbid(unsafe_code)]
 
-use m68k::{Bus, BusFault, CoprocessorResult, CpOperand, Cpu, Size};
+use m68k::{Bus, BusFault, CoprocessorResult, CpOperand, Cpu, FunctionCode, Size};
 
 /// MMUSR bits.
 pub const MMUSR_B: u16 = 0x8000;
@@ -233,9 +233,10 @@ impl Pmmu {
 pub fn translate<B: Bus + HasPmmu>(
     bus: &mut B,
     addr: u32,
-    fc: u8,
+    fc: FunctionCode,
     write: bool,
 ) -> Result<u32, BusFault> {
+    let fc = fc.0;
     let cfg = {
         let p = bus.pmmu();
         if fc == 7 || p.transparent(addr, fc, write) || !p.enabled() {
@@ -252,6 +253,17 @@ pub fn translate<B: Bus + HasPmmu>(
     }
     bus.pmmu().remember(addr, fc, write, &w);
     Ok(w.physical)
+}
+
+/// A table descriptor. A refused read gives zero, an invalid descriptor, so the translation fails with a bus error.
+fn descriptor<B: Bus>(bus: &mut B, at: u32) -> u32 {
+    bus.read(at, Size::Long, FunctionCode::SUPERVISOR_DATA)
+        .unwrap_or(0)
+}
+
+/// Writes the used or modified bit back; a refused write loses it.
+fn set_descriptor<B: Bus>(bus: &mut B, at: u32, value: u32) {
+    let _ = bus.write(at, Size::Long, value, FunctionCode::SUPERVISOR_DATA);
 }
 
 /// Walks the tables for `addr`. `max_level` stops the walk after that many table accesses (PTEST); `update` writes
@@ -344,9 +356,9 @@ fn walk<B: Bus>(
         let a = table.wrapping_add(index * size);
         levels += 1;
         w.last_descriptor = a;
-        let d0 = bus.read(a, Size::L, 5);
+        let d0 = descriptor(bus, a);
         let d1 = if dt == 3 {
-            bus.read(a.wrapping_add(4), Size::L, 5)
+            descriptor(bus, a.wrapping_add(4))
         } else {
             d0
         };
@@ -363,7 +375,7 @@ fn walk<B: Bus>(
                 nd |= 0x10;
             }
             if nd != d0 {
-                bus.write(a, Size::L, nd, 5);
+                set_descriptor(bus, a, nd);
             }
         }
         if levels >= max_level && ndt != 1 {
@@ -473,9 +485,9 @@ fn pmove_tt<B: Bus + HasPmmu>(cpu: &mut Cpu, bus: &mut B, mode: u8, reg: u8, ext
     if ext & 0x200 != 0 {
         let p = bus.pmmu();
         let v = if preg == 2 { p.tt0 } else { p.tt1 };
-        cpu.cp_write(bus, a, Size::L, v).map_err(fault)
+        cpu.cp_write(bus, a, Size::Long, v).map_err(fault)
     } else {
-        let v = cpu.cp_read(bus, a, Size::L).map_err(fault)?;
+        let v = cpu.cp_read(bus, a, Size::Long).map_err(fault)?;
         let p = bus.pmmu();
         if preg == 2 {
             p.tt0 = v;
@@ -499,21 +511,21 @@ fn pmove_root<B: Bus + HasPmmu>(cpu: &mut Cpu, bus: &mut B, mode: u8, reg: u8, e
         let p = bus.pmmu();
         let (tc, v) = (p.tc, if preg == 2 { p.srp } else { p.crp });
         if preg == 0 {
-            cpu.cp_write(bus, a, Size::L, tc).map_err(fault)
+            cpu.cp_write(bus, a, Size::Long, tc).map_err(fault)
         } else {
-            cpu.cp_write(bus, a, Size::L, (v >> 32) as u32)
+            cpu.cp_write(bus, a, Size::Long, (v >> 32) as u32)
                 .map_err(fault)?;
-            cpu.cp_write(bus, a.wrapping_add(4), Size::L, v as u32)
+            cpu.cp_write(bus, a.wrapping_add(4), Size::Long, v as u32)
                 .map_err(fault)
         }
     } else {
         let v = if preg == 0 {
-            cpu.cp_read(bus, a, Size::L).map_err(fault)? as u64
+            cpu.cp_read(bus, a, Size::Long).map_err(fault)? as u64
         } else {
-            let hi = cpu.cp_read(bus, a, Size::L).map_err(fault)? as u64;
+            let hi = cpu.cp_read(bus, a, Size::Long).map_err(fault)? as u64;
             hi << 32
                 | cpu
-                    .cp_read(bus, a.wrapping_add(4), Size::L)
+                    .cp_read(bus, a.wrapping_add(4), Size::Long)
                     .map_err(fault)? as u64
         };
         let p = bus.pmmu();
@@ -536,9 +548,9 @@ fn pmove_mmusr<B: Bus + HasPmmu>(cpu: &mut Cpu, bus: &mut B, mode: u8, reg: u8, 
     let a = operand(cpu, bus, mode, reg, 2)?;
     if ext & 0x200 != 0 {
         let v = bus.pmmu().mmusr as u32;
-        cpu.cp_write(bus, a, Size::W, v).map_err(fault)
+        cpu.cp_write(bus, a, Size::Word, v).map_err(fault)
     } else {
-        let v = cpu.cp_read(bus, a, Size::W).map_err(fault)? as u16;
+        let v = cpu.cp_read(bus, a, Size::Word).map_err(fault)? as u16;
         bus.pmmu().mmusr = v;
         Ok(())
     }

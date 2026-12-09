@@ -1,24 +1,25 @@
 //! The instruction set.
 
-use crate::cpu::{Bus, C, CoprocessorResult, Cpu, Exc, N, SR_M, SR_S, SR_T0, SR_T1, Size, V, X, Z};
+use crate::bus::{Bus, CoprocessorResult, Size};
+use crate::cpu::{C, Cpu, Exc, N, SR_M, SR_S, SR_T0, SR_T1, V, X, Z};
 use crate::ea::{self, Ea};
 
 type R = Result<(), Exc>;
 
 fn size_of(bits: u16) -> Option<Size> {
     match bits & 3 {
-        0 => Some(Size::B),
-        1 => Some(Size::W),
-        2 => Some(Size::L),
+        0 => Some(Size::Byte),
+        1 => Some(Size::Word),
+        2 => Some(Size::Long),
         _ => None,
     }
 }
 
 fn sign_extend(v: u32, size: Size) -> u32 {
     match size {
-        Size::B => v as u8 as i8 as i32 as u32,
-        Size::W => v as u16 as i16 as i32 as u32,
-        Size::L => v,
+        Size::Byte => v as u8 as i8 as i32 as u32,
+        Size::Word => v as u16 as i16 as i32 as u32,
+        Size::Long => v,
     }
 }
 
@@ -57,7 +58,7 @@ impl Cpu {
                 }
                 let v = op as u8 as i8 as i32 as u32;
                 self.d[((op >> 9) & 7) as usize] = v;
-                self.set_nz(v, Size::L);
+                self.set_nz(v, Size::Long);
                 self.set_flag(V, false);
                 self.set_flag(C, false);
                 Ok(())
@@ -105,7 +106,7 @@ impl Cpu {
             && ty != 3
             && ty != 7
             && mode >= 2
-            && let Ok(Ea::Mem(a)) = self.decode_ea(bus, mode, reg, Size::L)
+            && let Ok(Ea::Mem(a)) = self.decode_ea(bus, mode, reg, Size::Long)
         {
             ea = a;
         }
@@ -175,10 +176,10 @@ impl Cpu {
                 let (s, d) = (src & !15, dst & !15);
                 let mut line = [0u32; 4];
                 for (i, w) in line.iter_mut().enumerate() {
-                    *w = self.rd(bus, s.wrapping_add(4 * i as u32), Size::L)?;
+                    *w = self.rd(bus, s.wrapping_add(4 * i as u32), Size::Long)?;
                 }
                 for (i, w) in line.iter().enumerate() {
-                    self.wr(bus, d.wrapping_add(4 * i as u32), Size::L, *w)?;
+                    self.wr(bus, d.wrapping_add(4 * i as u32), Size::Long, *w)?;
                 }
                 // (Ax)+ forms step the pointer by one line; the absolute forms and (Ax) do not
                 if kind <= 1 || kind == 4 {
@@ -232,7 +233,7 @@ impl Cpu {
         if mode == 7 && reg == 4 {
             // to CCR / SR
             return match (sub, size) {
-                (0 | 1 | 5, Size::B) => {
+                (0 | 1 | 5, Size::Byte) => {
                     let imm = self.fetch_word(bus)? & 0xFF;
                     let ccr = self.sr & 0x1F;
                     let r = match sub {
@@ -243,7 +244,7 @@ impl Cpu {
                     self.set_ccr(r);
                     Ok(())
                 }
-                (0 | 1 | 5, Size::W) => {
+                (0 | 1 | 5, Size::Word) => {
                     self.privileged()?;
                     let imm = self.fetch_word(bus)?;
                     let sr = self.sr;
@@ -262,9 +263,9 @@ impl Cpu {
             return Err(self.illegal());
         }
         let imm = match size {
-            Size::B => self.fetch_word(bus)? as u32 & 0xFF,
-            Size::W => self.fetch_word(bus)? as u32,
-            Size::L => self.fetch_long(bus)?,
+            Size::Byte => self.fetch_word(bus)? as u32 & 0xFF,
+            Size::Word => self.fetch_word(bus)? as u32,
+            Size::Long => self.fetch_long(bus)?,
         };
         let ok = if sub == 6 {
             // CMPI: 68020 also allows PC-relative sources
@@ -336,8 +337,8 @@ impl Cpu {
         if kind == 0 && mode == 7 && reg == 4 && imm {
             return Err(self.illegal());
         }
-        let e = self.decode_ea(bus, mode, reg, Size::B)?;
-        let v = self.read_ea(bus, e, Size::B)?;
+        let e = self.decode_ea(bus, mode, reg, Size::Byte)?;
+        let v = self.read_ea(bus, e, Size::Byte)?;
         let b = bit & 7;
         self.set_flag(Z, v & (1 << b) == 0);
         let r = match kind {
@@ -346,7 +347,7 @@ impl Cpu {
             2 => v & !(1 << b),
             _ => v | (1 << b),
         };
-        self.write_ea(bus, e, Size::B, r)
+        self.write_ea(bus, e, Size::Byte, r)
     }
 
     fn movep<B: Bus>(&mut self, bus: &mut B, op: u16) -> R {
@@ -361,12 +362,12 @@ impl Cpu {
             let v = self.d[dreg];
             for i in 0..n {
                 let byte = (v >> (8 * (n - 1 - i))) & 0xFF;
-                self.wr(bus, addr.wrapping_add(2 * i), Size::B, byte)?;
+                self.wr(bus, addr.wrapping_add(2 * i), Size::Byte, byte)?;
             }
         } else {
             let mut v = 0u32;
             for i in 0..n {
-                v = v << 8 | self.rd(bus, addr.wrapping_add(2 * i), Size::B)?;
+                v = v << 8 | self.rd(bus, addr.wrapping_add(2 * i), Size::Byte)?;
             }
             if long {
                 self.d[dreg] = v;
@@ -413,9 +414,9 @@ impl Cpu {
 
     fn cmp2_chk2<B: Bus>(&mut self, bus: &mut B, op: u16, mode: u8, reg: u8) -> R {
         let size = match (op >> 9) & 3 {
-            0 => Size::B,
-            1 => Size::W,
-            _ => Size::L,
+            0 => Size::Byte,
+            1 => Size::Word,
+            _ => Size::Long,
         };
         let ext = self.fetch_word(bus)?;
         if !ea::control(mode, reg) {
@@ -432,9 +433,9 @@ impl Cpu {
         };
         let signed = |v: u32| -> i64 {
             match size {
-                Size::B => v as u8 as i8 as i64,
-                Size::W => v as u16 as i16 as i64,
-                Size::L => v as i32 as i64,
+                Size::Byte => v as u8 as i8 as i64,
+                Size::Word => v as u16 as i16 as i64,
+                Size::Long => v as i32 as i64,
             }
         };
         let (l, h) = (signed(lo), signed(hi));
@@ -459,15 +460,19 @@ impl Cpu {
 
     fn cas<B: Bus>(&mut self, bus: &mut B, op: u16, mode: u8, reg: u8) -> R {
         let size = match (op >> 9) & 3 {
-            1 => Size::B,
-            2 => Size::W,
-            _ => Size::L,
+            1 => Size::Byte,
+            2 => Size::Word,
+            _ => Size::Long,
         };
         if mode == 7 && reg == 4 && ((op >> 9) & 3) != 0 && (op & 0x3F) == 0x3C {
             // CAS2
             let e1 = self.fetch_word(bus)?;
             let e2 = self.fetch_word(bus)?;
-            let size = if (op >> 9) & 3 == 2 { Size::W } else { Size::L };
+            let size = if (op >> 9) & 3 == 2 {
+                Size::Word
+            } else {
+                Size::Long
+            };
             let rn = |s: &Self, e: u16| -> u32 {
                 let r = ((e >> 12) & 7) as usize;
                 if e & 0x8000 != 0 { s.a[r] } else { s.d[r] }
@@ -519,17 +524,17 @@ impl Cpu {
 
     fn op_move<B: Bus>(&mut self, bus: &mut B, op: u16) -> R {
         let size = match op >> 12 {
-            1 => Size::B,
-            3 => Size::W,
-            _ => Size::L,
+            1 => Size::Byte,
+            3 => Size::Word,
+            _ => Size::Long,
         };
         let (smode, sreg) = (((op >> 3) & 7) as u8, (op & 7) as u8);
         let (dmode, dreg) = (((op >> 6) & 7) as u8, ((op >> 9) & 7) as u8);
-        if !ea::any(smode, sreg) || (smode == 1 && size == Size::B) {
+        if !ea::any(smode, sreg) || (smode == 1 && size == Size::Byte) {
             return Err(self.illegal());
         }
         if dmode == 1 {
-            if size == Size::B {
+            if size == Size::Byte {
                 return Err(self.illegal());
             }
             let s = self.decode_ea(bus, smode, sreg, size)?;
@@ -640,7 +645,7 @@ impl Cpu {
             let v = self.d[reg as usize];
             let r = v.rotate_left(16);
             self.d[reg as usize] = r;
-            self.set_nz(r, Size::L);
+            self.set_nz(r, Size::Long);
             self.set_flag(V, false);
             self.set_flag(C, false);
             return Ok(());
@@ -650,15 +655,15 @@ impl Cpu {
             let (v, size) = if op & 0xFFF8 == 0x4880 {
                 (
                     self.d[r] as u8 as i8 as i16 as u16 as u32 | self.d[r] & 0xFFFF_0000,
-                    Size::W,
+                    Size::Word,
                 )
             } else if op & 0xFFF8 == 0x48C0 {
-                (self.d[r] as u16 as i16 as i32 as u32, Size::L)
+                (self.d[r] as u16 as i16 as i32 as u32, Size::Long)
             } else {
                 if !self.model.at_least_020() {
                     return Err(self.illegal());
                 }
-                (self.d[r] as u8 as i8 as i32 as u32, Size::L)
+                (self.d[r] as u8 as i8 as i32 as u32, Size::Long)
             };
             self.d[r] = v;
             self.set_nz(v, size);
@@ -690,7 +695,11 @@ impl Cpu {
             if !ea::data(mode, reg) {
                 return Err(self.illegal());
             }
-            let size = if op & 0x80 != 0 { Size::W } else { Size::L };
+            let size = if op & 0x80 != 0 {
+                Size::Word
+            } else {
+                Size::Long
+            };
             let e = self.decode_ea(bus, mode, reg, size)?;
             let bound = self.read_ea(bus, e, size)?;
             let dv = self.d[((op >> 9) & 7) as usize] & size.mask();
@@ -725,24 +734,24 @@ impl Cpu {
             if !ea::data_alterable(mode, reg) {
                 return Err(self.illegal());
             }
-            let e = self.decode_ea(bus, mode, reg, Size::W)?;
+            let e = self.decode_ea(bus, mode, reg, Size::Word)?;
             let sr = self.sr as u32;
-            return self.write_ea(bus, e, Size::W, sr);
+            return self.write_ea(bus, e, Size::Word, sr);
         }
         if op & 0xFFC0 == 0x42C0 {
             if !self.model.at_least_010() || !ea::data_alterable(mode, reg) {
                 return Err(self.illegal());
             }
-            let e = self.decode_ea(bus, mode, reg, Size::W)?;
+            let e = self.decode_ea(bus, mode, reg, Size::Word)?;
             let ccr = (self.sr & 0x1F) as u32;
-            return self.write_ea(bus, e, Size::W, ccr);
+            return self.write_ea(bus, e, Size::Word, ccr);
         }
         if op & 0xFFC0 == 0x44C0 {
             if !ea::data(mode, reg) {
                 return Err(self.illegal());
             }
-            let e = self.decode_ea(bus, mode, reg, Size::W)?;
-            let v = self.read_ea(bus, e, Size::W)?;
+            let e = self.decode_ea(bus, mode, reg, Size::Word)?;
+            let v = self.read_ea(bus, e, Size::Word)?;
             self.set_ccr(v as u16);
             return Ok(());
         }
@@ -751,8 +760,8 @@ impl Cpu {
             if !ea::data(mode, reg) {
                 return Err(self.illegal());
             }
-            let e = self.decode_ea(bus, mode, reg, Size::W)?;
-            let v = self.read_ea(bus, e, Size::W)?;
+            let e = self.decode_ea(bus, mode, reg, Size::Word)?;
+            let v = self.read_ea(bus, e, Size::Word)?;
             self.set_sr(v as u16);
             return Ok(());
         }
@@ -760,21 +769,21 @@ impl Cpu {
             if !ea::data_alterable(mode, reg) {
                 return Err(self.illegal());
             }
-            let e = self.decode_ea(bus, mode, reg, Size::B)?;
-            let d = self.read_ea(bus, e, Size::B)?;
+            let e = self.decode_ea(bus, mode, reg, Size::Byte)?;
+            let d = self.read_ea(bus, e, Size::Byte)?;
             let r = self.bcd_sub(d, 0);
-            return self.write_ea(bus, e, Size::B, r);
+            return self.write_ea(bus, e, Size::Byte, r);
         }
         if op & 0xFFC0 == 0x4AC0 {
             if !ea::data_alterable(mode, reg) {
                 return Err(self.illegal());
             }
-            let e = self.decode_ea(bus, mode, reg, Size::B)?;
-            let v = self.read_ea(bus, e, Size::B)?;
-            self.set_nz(v, Size::B);
+            let e = self.decode_ea(bus, mode, reg, Size::Byte)?;
+            let v = self.read_ea(bus, e, Size::Byte)?;
+            self.set_nz(v, Size::Byte);
             self.set_flag(V, false);
             self.set_flag(C, false);
-            return self.write_ea(bus, e, Size::B, v | 0x80);
+            return self.write_ea(bus, e, Size::Byte, v | 0x80);
         }
         if op & 0xFFC0 == 0x4EC0 || op & 0xFFC0 == 0x4E80 {
             if !ea::control(mode, reg) {
@@ -797,7 +806,7 @@ impl Cpu {
                 ea::data_alterable(mode, reg)
                     || (self.model.at_least_020()
                         && ea::any(mode, reg)
-                        && (size != Size::B || mode != 1))
+                        && (size != Size::Byte || mode != 1))
             } else {
                 ea::data_alterable(mode, reg)
             };
@@ -1002,7 +1011,11 @@ impl Cpu {
 
     fn movem<B: Bus>(&mut self, bus: &mut B, op: u16) -> R {
         let (mode, reg) = (((op >> 3) & 7) as u8, (op & 7) as u8);
-        let size = if op & 0x40 != 0 { Size::L } else { Size::W };
+        let size = if op & 0x40 != 0 {
+            Size::Long
+        } else {
+            Size::Word
+        };
         let to_reg = op & 0x0400 != 0;
         let mask = self.fetch_word(bus)?;
         let step = size.bytes();
@@ -1087,8 +1100,8 @@ impl Cpu {
         if !ea::data(mode, reg) {
             return Err(self.illegal());
         }
-        let e = self.decode_ea(bus, mode, reg, Size::L)?;
-        let src = self.read_ea(bus, e, Size::L)?;
+        let e = self.decode_ea(bus, mode, reg, Size::Long)?;
+        let src = self.read_ea(bus, e, Size::Long)?;
         let signed = ext & 0x0800 != 0;
         let wide = ext & 0x0400 != 0;
         let dl = ((ext >> 12) & 7) as usize;
@@ -1114,7 +1127,7 @@ impl Cpu {
                 } else {
                     r >> 32 != 0
                 };
-                self.set_nz(r as u32, Size::L);
+                self.set_nz(r as u32, Size::Long);
                 self.set_flag(V, overflow);
             }
             self.set_flag(C, false);
@@ -1161,7 +1174,7 @@ impl Cpu {
             self.d[dr] = rem;
         }
         self.d[dq] = quot;
-        self.set_nz(quot, Size::L);
+        self.set_nz(quot, Size::Long);
         Ok(())
     }
 
@@ -1255,9 +1268,9 @@ impl Cpu {
             if !ea::data_alterable(mode, reg) {
                 return Err(self.illegal());
             }
-            let e = self.decode_ea(bus, mode, reg, Size::B)?;
+            let e = self.decode_ea(bus, mode, reg, Size::Byte)?;
             let v = if self.condition(cc) { 0xFF } else { 0 };
-            return self.write_ea(bus, e, Size::B, v);
+            return self.write_ea(bus, e, Size::Byte, v);
         }
         let size = size_of(op >> 6).ok_or_else(|| self.illegal())?;
         let mut q = ((op >> 9) & 7) as u32;
@@ -1266,7 +1279,7 @@ impl Cpu {
         }
         let sub = op & 0x100 != 0;
         if mode == 1 {
-            if size == Size::B {
+            if size == Size::Byte {
                 return Err(self.illegal());
             }
             let r = reg as usize;
@@ -1324,8 +1337,8 @@ impl Cpu {
                 return Err(self.illegal());
             }
             let signed = op & 0x100 != 0;
-            let e = self.decode_ea(bus, mode, reg, Size::W)?;
-            let src = self.read_ea(bus, e, Size::W)?;
+            let e = self.decode_ea(bus, mode, reg, Size::Word)?;
+            let src = self.read_ea(bus, e, Size::Word)?;
             if src == 0 {
                 self.set_sr_flags_cleared();
                 return Err(self.trap_exc(5, false, true));
@@ -1357,7 +1370,7 @@ impl Cpu {
                 }
                 Some((r, q)) => {
                     self.d[dn] = (r & 0xFFFF) << 16 | (q & 0xFFFF);
-                    self.set_nz(q, Size::W);
+                    self.set_nz(q, Size::Word);
                     self.set_flag(V, false);
                     self.set_flag(C, false);
                 }
@@ -1387,7 +1400,7 @@ impl Cpu {
             let src = if mem {
                 let a = self.a[x].wrapping_sub(2);
                 self.a[x] = a;
-                self.rd(bus, a, Size::W)?
+                self.rd(bus, a, Size::Word)?
             } else {
                 self.d[x] & 0xFFFF
             };
@@ -1396,7 +1409,7 @@ impl Cpu {
             if mem {
                 let a = self.a[y].wrapping_sub(1);
                 self.a[y] = a;
-                self.wr(bus, a, Size::B, byte)?;
+                self.wr(bus, a, Size::Byte, byte)?;
             } else {
                 self.d[y] = (self.d[y] & !0xFF) | byte;
             }
@@ -1404,7 +1417,7 @@ impl Cpu {
             let src = if mem {
                 let a = self.a[x].wrapping_sub(1);
                 self.a[x] = a;
-                self.rd(bus, a, Size::B)?
+                self.rd(bus, a, Size::Byte)?
             } else {
                 self.d[x] & 0xFF
             };
@@ -1412,7 +1425,7 @@ impl Cpu {
             if mem {
                 let a = self.a[y].wrapping_sub(2);
                 self.a[y] = a;
-                self.wr(bus, a, Size::W, t)?;
+                self.wr(bus, a, Size::Word, t)?;
             } else {
                 self.d[y] = (self.d[y] & !0xFFFF) | t;
             }
@@ -1424,16 +1437,16 @@ impl Cpu {
         let x = (op & 7) as u8;
         let y = ((op >> 9) & 7) as u8;
         if op & 8 != 0 {
-            let s = self.decode_ea(bus, 4, x, Size::B)?;
-            let sv = self.read_ea(bus, s, Size::B)?;
-            let d = self.decode_ea(bus, 4, y, Size::B)?;
-            let dv = self.read_ea(bus, d, Size::B)?;
+            let s = self.decode_ea(bus, 4, x, Size::Byte)?;
+            let sv = self.read_ea(bus, s, Size::Byte)?;
+            let d = self.decode_ea(bus, 4, y, Size::Byte)?;
+            let dv = self.read_ea(bus, d, Size::Byte)?;
             let r = if add {
                 self.bcd_add(sv, dv)
             } else {
                 self.bcd_sub(sv, dv)
             };
-            self.write_ea(bus, d, Size::B, r)
+            self.write_ea(bus, d, Size::Byte, r)
         } else {
             let sv = self.d[x as usize] & 0xFF;
             let dv = self.d[y as usize] & 0xFF;
@@ -1484,7 +1497,11 @@ impl Cpu {
         let dn = ((op >> 9) & 7) as usize;
         if op & 0xC0 == 0xC0 {
             // ADDA / SUBA
-            let size = if op & 0x100 != 0 { Size::L } else { Size::W };
+            let size = if op & 0x100 != 0 {
+                Size::Long
+            } else {
+                Size::Word
+            };
             if !ea::any(mode, reg) {
                 return Err(self.illegal());
             }
@@ -1530,7 +1547,7 @@ impl Cpu {
             if !ea::memory_alterable(mode, reg) {
                 return Err(self.illegal());
             }
-        } else if !ea::any(mode, reg) || (mode == 1 && size == Size::B) {
+        } else if !ea::any(mode, reg) || (mode == 1 && size == Size::Byte) {
             return Err(self.illegal());
         }
         let e = self.decode_ea(bus, mode, reg, size)?;
@@ -1561,18 +1578,22 @@ impl Cpu {
         let (mode, reg) = (((op >> 3) & 7) as u8, (op & 7) as u8);
         let dn = ((op >> 9) & 7) as usize;
         if op & 0xC0 == 0xC0 {
-            let size = if op & 0x100 != 0 { Size::L } else { Size::W };
+            let size = if op & 0x100 != 0 {
+                Size::Long
+            } else {
+                Size::Word
+            };
             if !ea::any(mode, reg) {
                 return Err(self.illegal());
             }
             let e = self.decode_ea(bus, mode, reg, size)?;
             let v = sign_extend(self.read_ea(bus, e, size)?, size);
-            self.sub(v, self.a[dn], Size::L, false, false, false);
+            self.sub(v, self.a[dn], Size::Long, false, false, false);
             return Ok(());
         }
         let size = size_of(op >> 6).ok_or_else(|| self.illegal())?;
         if op & 0x100 == 0 {
-            if !ea::any(mode, reg) || (mode == 1 && size == Size::B) {
+            if !ea::any(mode, reg) || (mode == 1 && size == Size::Byte) {
                 return Err(self.illegal());
             }
             let e = self.decode_ea(bus, mode, reg, size)?;
@@ -1613,8 +1634,8 @@ impl Cpu {
             if !ea::data(mode, reg) {
                 return Err(self.illegal());
             }
-            let e = self.decode_ea(bus, mode, reg, Size::W)?;
-            let s = self.read_ea(bus, e, Size::W)?;
+            let e = self.decode_ea(bus, mode, reg, Size::Word)?;
+            let s = self.read_ea(bus, e, Size::Word)?;
             let d = self.d[dn] & 0xFFFF;
             let r = if op & 0x100 != 0 {
                 (s as u16 as i16 as i32 * d as u16 as i16 as i32) as u32
@@ -1622,7 +1643,7 @@ impl Cpu {
                 s * d
             };
             self.d[dn] = r;
-            self.set_nz(r, Size::L);
+            self.set_nz(r, Size::Long);
             self.set_flag(V, false);
             self.set_flag(C, false);
             return Ok(());
@@ -1665,10 +1686,10 @@ impl Cpu {
             }
             let kind = ((op >> 9) & 3) as u8;
             let left = op & 0x100 != 0;
-            let e = self.decode_ea(bus, mode, reg, Size::W)?;
-            let v = self.read_ea(bus, e, Size::W)?;
-            let r = self.shift(kind, left, 1, v, Size::W);
-            return self.write_ea(bus, e, Size::W, r);
+            let e = self.decode_ea(bus, mode, reg, Size::Word)?;
+            let v = self.read_ea(bus, e, Size::Word)?;
+            let r = self.shift(kind, left, 1, v, Size::Word);
+            return self.write_ea(bus, e, Size::Word, r);
         }
         let size = size_of(op >> 6).ok_or_else(|| self.illegal())?;
         let kind = ((op >> 3) & 3) as u8;
@@ -1738,7 +1759,7 @@ impl Cpu {
             let nbytes = (bit + width).div_ceil(8);
             let mut acc = 0u64;
             for i in 0..nbytes {
-                acc = acc << 8 | self.rd(bus, a.wrapping_add(i), Size::B)? as u64;
+                acc = acc << 8 | self.rd(bus, a.wrapping_add(i), Size::Byte)? as u64;
             }
             let total = nbytes * 8;
             field = ((acc >> (total - bit - width)) & ((1u64 << width) - 1)) as u32;
@@ -1821,14 +1842,14 @@ impl Cpu {
                 let total = nbytes * 8;
                 let mut acc = 0u64;
                 for i in 0..nbytes {
-                    acc = acc << 8 | self.rd(bus, a.wrapping_add(i), Size::B)? as u64;
+                    acc = acc << 8 | self.rd(bus, a.wrapping_add(i), Size::Byte)? as u64;
                 }
                 let shift = total - bit - width;
                 let m = ((1u64 << width) - 1) << shift;
                 acc = (acc & !m) | ((new_field as u64) << shift);
                 for i in 0..nbytes {
                     let b = (acc >> (8 * (nbytes - 1 - i))) & 0xFF;
-                    self.wr(bus, a.wrapping_add(i), Size::B, b as u32)?;
+                    self.wr(bus, a.wrapping_add(i), Size::Byte, b as u32)?;
                 }
             }
         }

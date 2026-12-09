@@ -4,7 +4,7 @@
 //! Timing: the bus cycles fall out of the operand accesses; the internal clocks added here are the differences UM
 //! Tables 8-4 to 8-7 give for long operations on registers and for address-register destinations.
 
-use crate::m68000::bus::{M68kBus, Size};
+use crate::bus::{Bus, Size};
 use crate::m68000::cpu::{Cpu, Fault};
 use crate::m68000::ea::{Loc, sext16};
 use crate::m68000::opcodes::{Alu, Sz};
@@ -93,7 +93,7 @@ impl Cpu {
     }
 
     /// ADD/SUB `<ea>,Dn`.
-    pub(crate) fn op_arith<B: M68kBus>(
+    pub(crate) fn op_arith<B: Bus>(
         &mut self,
         bus: &mut B,
         op: u16,
@@ -115,7 +115,7 @@ impl Cpu {
     }
 
     /// ADD/SUB `Dn,<ea>` (memory destination).
-    pub(crate) fn op_arith_mem<B: M68kBus>(
+    pub(crate) fn op_arith_mem<B: Bus>(
         &mut self,
         bus: &mut B,
         op: u16,
@@ -132,7 +132,7 @@ impl Cpu {
     }
 
     /// ADDA/SUBA: the source (a word sign-extended) on all 32 bits of An; no flags.
-    pub(crate) fn op_arith_a<B: M68kBus>(
+    pub(crate) fn op_arith_a<B: Bus>(
         &mut self,
         bus: &mut B,
         op: u16,
@@ -158,7 +158,7 @@ impl Cpu {
     }
 
     /// ADDX/SUBX `Dy,Dx` or `-(Ay),-(Ax)`.
-    pub(crate) fn op_arith_x<B: M68kBus>(
+    pub(crate) fn op_arith_x<B: Bus>(
         &mut self,
         bus: &mut B,
         op: u16,
@@ -219,7 +219,7 @@ impl Cpu {
     }
 
     /// The immediate operand of an `xxxI` instruction, which precedes the effective address's extension words.
-    pub(crate) fn immediate<B: M68kBus>(&mut self, bus: &mut B, sz: Sz) -> Result<u32, Fault> {
+    pub(crate) fn immediate<B: Bus>(&mut self, bus: &mut B, sz: Sz) -> Result<u32, Fault> {
         Ok(match sz {
             Sz::B => self.extension(bus)? as u32 & 0xFF,
             Sz::W => self.extension(bus)? as u32,
@@ -231,7 +231,7 @@ impl Cpu {
     }
 
     /// ADDI/SUBI `#imm,<ea>`.
-    pub(crate) fn op_arith_i<B: M68kBus>(
+    pub(crate) fn op_arith_i<B: Bus>(
         &mut self,
         bus: &mut B,
         op: u16,
@@ -253,7 +253,7 @@ impl Cpu {
     }
 
     /// ADDQ/SUBQ `#1-8,<ea>`; on an address register the whole 32 bits, without flags.
-    pub(crate) fn op_arith_q<B: M68kBus>(
+    pub(crate) fn op_arith_q<B: Bus>(
         &mut self,
         bus: &mut B,
         op: u16,
@@ -289,7 +289,7 @@ impl Cpu {
     }
 
     /// CMP `<ea>,Dn`.
-    pub(crate) fn op_cmp<B: M68kBus>(&mut self, bus: &mut B, op: u16, sz: Sz) -> Result<(), Fault> {
+    pub(crate) fn op_cmp<B: Bus>(&mut self, bus: &mut B, op: u16, sz: Sz) -> Result<(), Fault> {
         let (m, r) = src_field(op);
         let src = self.ea(bus, m, r, sz, false)?;
         let s = self.read_loc(bus, src, sz)?;
@@ -298,12 +298,7 @@ impl Cpu {
     }
 
     /// CMPA: a word source is sign-extended and compared on 32 bits.
-    pub(crate) fn op_cmpa<B: M68kBus>(
-        &mut self,
-        bus: &mut B,
-        op: u16,
-        sz: Sz,
-    ) -> Result<(), Fault> {
+    pub(crate) fn op_cmpa<B: Bus>(&mut self, bus: &mut B, op: u16, sz: Sz) -> Result<(), Fault> {
         let (m, r) = src_field(op);
         let src = self.ea(bus, m, r, sz, false)?;
         let s = self.read_loc(bus, src, sz)?;
@@ -313,12 +308,7 @@ impl Cpu {
     }
 
     /// CMPM `(Ay)+,(Ax)+`.
-    pub(crate) fn op_cmpm<B: M68kBus>(
-        &mut self,
-        bus: &mut B,
-        op: u16,
-        sz: Sz,
-    ) -> Result<(), Fault> {
+    pub(crate) fn op_cmpm<B: Bus>(&mut self, bus: &mut B, op: u16, sz: Sz) -> Result<(), Fault> {
         let src = self.ea(bus, 3, op & 7, sz, false)?;
         let s = self.read_loc(bus, src, sz)?;
         let dst = self.ea(bus, 3, (op >> 9) & 7, sz, false)?;
@@ -328,12 +318,7 @@ impl Cpu {
     }
 
     /// CMPI `#imm,<ea>`.
-    pub(crate) fn op_cmpi<B: M68kBus>(
-        &mut self,
-        bus: &mut B,
-        op: u16,
-        sz: Sz,
-    ) -> Result<(), Fault> {
+    pub(crate) fn op_cmpi<B: Bus>(&mut self, bus: &mut B, op: u16, sz: Sz) -> Result<(), Fault> {
         let s = self.immediate(bus, sz)?;
         let (m, r) = src_field(op);
         let dst = self.ea(bus, m, r, sz, false)?;
@@ -343,7 +328,7 @@ impl Cpu {
     }
 
     /// NEG (`0 - d`) and NEGX (`0 - d - X`).
-    pub(crate) fn op_neg<B: M68kBus>(
+    pub(crate) fn op_neg<B: Bus>(
         &mut self,
         bus: &mut B,
         op: u16,

@@ -21,20 +21,34 @@ impl HasMmu040 for Sys {
 }
 
 impl Bus for Sys {
-    fn read(&mut self, a: u32, s: Size, _fc: u8) -> u32 {
-        (0..s.bytes() as usize).fold(0u32, |v, i| {
-            v << 8 | self.ram.get(a as usize + i).copied().unwrap_or(0xFF) as u32
+    fn read(&mut self, a: u32, s: Size, _fc: m68k::FunctionCode) -> Result<u32, m68k::BusFault> {
+        Ok({
+            (0..s.bytes() as usize).fold(0u32, |v, i| {
+                v << 8 | self.ram.get(a as usize + i).copied().unwrap_or(0xFF) as u32
+            })
         })
     }
-    fn write(&mut self, a: u32, s: Size, v: u32, _fc: u8) {
+    fn write(
+        &mut self,
+        a: u32,
+        s: Size,
+        v: u32,
+        _fc: m68k::FunctionCode,
+    ) -> Result<(), m68k::BusFault> {
         let n = s.bytes() as usize;
         for i in 0..n {
             if let Some(b) = self.ram.get_mut(a as usize + i) {
                 *b = (v >> (8 * (n - 1 - i))) as u8;
             }
         }
+        Ok(())
     }
-    fn translate(&mut self, addr: u32, fc: u8, write: bool) -> Result<u32, BusFault> {
+    fn translate(
+        &mut self,
+        addr: u32,
+        fc: m68k::FunctionCode,
+        write: bool,
+    ) -> Result<u32, BusFault> {
         mmu040::translate(self, addr, fc, write)
     }
     fn mmu_regs040(&mut self, regs: &Regs040) {

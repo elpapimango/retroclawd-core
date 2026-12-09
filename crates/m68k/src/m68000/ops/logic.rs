@@ -1,6 +1,6 @@
 //! Logical operations: AND, OR, EOR (register, memory and immediate forms) and NOT (PRM chapter 4).
 
-use crate::m68000::bus::M68kBus;
+use crate::bus::Bus;
 use crate::m68000::cpu::{Cpu, Fault};
 use crate::m68000::ea::Loc;
 use crate::m68000::opcodes::{Logic, Sz};
@@ -16,7 +16,7 @@ fn apply(logic: Logic, d: u32, s: u32) -> u32 {
 
 impl Cpu {
     /// AND/OR `<ea>,Dn`.
-    pub(crate) fn op_logic<B: M68kBus>(
+    pub(crate) fn op_logic<B: Bus>(
         &mut self,
         bus: &mut B,
         op: u16,
@@ -39,7 +39,7 @@ impl Cpu {
     }
 
     /// AND/OR/EOR `Dn,<ea>`; EOR's destination may be a data register.
-    pub(crate) fn op_logic_mem<B: M68kBus>(
+    pub(crate) fn op_logic_mem<B: Bus>(
         &mut self,
         bus: &mut B,
         op: u16,
@@ -56,7 +56,7 @@ impl Cpu {
     }
 
     /// ANDI/ORI/EORI `#imm,<ea>`.
-    pub(crate) fn op_logic_i<B: M68kBus>(
+    pub(crate) fn op_logic_i<B: Bus>(
         &mut self,
         bus: &mut B,
         op: u16,
@@ -80,7 +80,7 @@ impl Cpu {
         self.write_loc_rmw(bus, dst, sz, v)
     }
 
-    pub(crate) fn op_not<B: M68kBus>(&mut self, bus: &mut B, op: u16, sz: Sz) -> Result<(), Fault> {
+    pub(crate) fn op_not<B: Bus>(&mut self, bus: &mut B, op: u16, sz: Sz) -> Result<(), Fault> {
         let (m, r) = src_field(op);
         let dst = self.ea(bus, m, r, sz, false)?;
         let v = !self.read_loc(bus, dst, sz)? & sz.mask();

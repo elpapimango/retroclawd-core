@@ -5,7 +5,7 @@
 //! DIVS follow the hardware's shift-and-subtract loop step by step (the structure UM Table 8-7 leaves as "worst
 //! case 140 / 158"), checked clock for clock against SingleStepTests.
 
-use crate::m68000::bus::M68kBus;
+use crate::bus::Bus;
 use crate::m68000::cpu::{Cpu, Fault};
 use crate::m68000::opcodes::Sz;
 use crate::m68000::ops::move_::src_field;
@@ -66,7 +66,7 @@ fn divs_clocks(dividend: i32, divisor: i16) -> u32 {
 }
 
 impl Cpu {
-    pub(crate) fn op_mul<B: M68kBus>(
+    pub(crate) fn op_mul<B: Bus>(
         &mut self,
         bus: &mut B,
         op: u16,
@@ -88,7 +88,7 @@ impl Cpu {
     }
 
     /// DIVU/DIVS: on overflow V is set and Dn is unchanged; a zero divisor raises vector 5.
-    pub(crate) fn op_div<B: M68kBus>(
+    pub(crate) fn op_div<B: Bus>(
         &mut self,
         bus: &mut B,
         op: u16,

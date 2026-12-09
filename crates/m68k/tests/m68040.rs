@@ -8,16 +8,31 @@ use m68k::{Bus, Cpu, Model, Size};
 struct Ram(Vec<u8>);
 
 impl Bus for Ram {
-    fn read(&mut self, addr: u32, size: Size, _fc: u8) -> u32 {
-        let a = addr as usize % self.0.len();
-        (0..size.bytes() as usize).fold(0u32, |v, i| v << 8 | self.0[(a + i) % self.0.len()] as u32)
+    fn read(
+        &mut self,
+        addr: u32,
+        size: Size,
+        _fc: m68k::FunctionCode,
+    ) -> Result<u32, m68k::BusFault> {
+        Ok({
+            let a = addr as usize % self.0.len();
+            (0..size.bytes() as usize)
+                .fold(0u32, |v, i| v << 8 | self.0[(a + i) % self.0.len()] as u32)
+        })
     }
-    fn write(&mut self, addr: u32, size: Size, value: u32, _fc: u8) {
+    fn write(
+        &mut self,
+        addr: u32,
+        size: Size,
+        value: u32,
+        _fc: m68k::FunctionCode,
+    ) -> Result<(), m68k::BusFault> {
         let n = size.bytes() as usize;
         let len = self.0.len();
         for i in 0..n {
             self.0[(addr as usize + i) % len] = (value >> (8 * (n - 1 - i))) as u8;
         }
+        Ok(())
     }
 }
 
@@ -199,13 +214,24 @@ struct Faulty {
 }
 
 impl Bus for Faulty {
-    fn read(&mut self, a: u32, s: Size, fc: u8) -> u32 {
+    fn read(&mut self, a: u32, s: Size, fc: m68k::FunctionCode) -> Result<u32, m68k::BusFault> {
         self.ram.read(a, s, fc)
     }
-    fn write(&mut self, a: u32, s: Size, v: u32, fc: u8) {
+    fn write(
+        &mut self,
+        a: u32,
+        s: Size,
+        v: u32,
+        fc: m68k::FunctionCode,
+    ) -> Result<(), m68k::BusFault> {
         self.ram.write(a, s, v, fc)
     }
-    fn translate(&mut self, addr: u32, _fc: u8, _write: bool) -> Result<u32, m68k::BusFault> {
+    fn translate(
+        &mut self,
+        addr: u32,
+        _fc: m68k::FunctionCode,
+        _write: bool,
+    ) -> Result<u32, m68k::BusFault> {
         if self.refuse && (0x5000..0x6000).contains(&addr) {
             self.refuse = false;
             return Err(m68k::BusFault);
@@ -281,13 +307,34 @@ fn an_fpu_instruction_without_an_fpu_stacks_format_4() {
         assert_eq!(cpu.pc, 0x2000 + 16 * 11, "{words:x?}");
         let sp = cpu.a[7];
         assert_eq!(sp, 0x8000 - 16, "{words:x?}");
-        assert_eq!(ram.read(sp + 2, Size::L, 5), next, "{words:x?} next pc");
-        assert_eq!(ram.read(sp + 6, Size::W, 5), 0x402C, "{words:x?} format");
-        assert_eq!(ram.read(sp + 8, Size::L, 5), ea, "{words:x?} ea");
-        assert_eq!(ram.read(sp + 12, Size::L, 5), 0x1000, "{words:x?} fpu insn");
+        assert_eq!(
+            ram.read(sp + 2, Size::Long, m68k::FunctionCode(5)).unwrap(),
+            next,
+            "{words:x?} next pc"
+        );
+        assert_eq!(
+            ram.read(sp + 6, Size::Word, m68k::FunctionCode(5)).unwrap(),
+            0x402C,
+            "{words:x?} format"
+        );
+        assert_eq!(
+            ram.read(sp + 8, Size::Long, m68k::FunctionCode(5)).unwrap(),
+            ea,
+            "{words:x?} ea"
+        );
+        assert_eq!(
+            ram.read(sp + 12, Size::Long, m68k::FunctionCode(5))
+                .unwrap(),
+            0x1000,
+            "{words:x?} fpu insn"
+        );
     }
     let (mut cpu, mut ram) = machine(&[0xF000, 0x0000]);
     cpu.step(&mut ram);
     assert_eq!(cpu.a[7], 0x8000 - 8);
-    assert_eq!(ram.read(cpu.a[7] + 6, Size::W, 5), 0x002C);
+    assert_eq!(
+        ram.read(cpu.a[7] + 6, Size::Word, m68k::FunctionCode(5))
+            .unwrap(),
+        0x002C
+    );
 }

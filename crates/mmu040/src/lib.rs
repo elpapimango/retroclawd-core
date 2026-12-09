@@ -9,7 +9,7 @@
 //!     fn mmu040(&mut self) -> &mut mmu040::Mmu040 { &mut self.mmu }
 //! }
 //! impl m68k::Bus for Machine {
-//!     fn translate(&mut self, addr: u32, fc: u8, write: bool) -> Result<u32, m68k::BusFault> {
+//!     fn translate(&mut self, addr: u32, fc: m68k::FunctionCode, write: bool) -> Result<u32, m68k::BusFault> {
 //!         mmu040::translate(self, addr, fc, write)
 //!     }
 //!     fn mmu_regs040(&mut self, regs: &m68k::Regs040) { self.mmu.set_regs(regs) }
@@ -29,7 +29,7 @@
 //! software: the oldest entry is replaced.
 #![forbid(unsafe_code)]
 
-use m68k::{Bus, BusFault, Cpu, Regs040, Size};
+use m68k::{Bus, BusFault, Cpu, FunctionCode, Regs040, Size};
 
 const TC_E: u32 = 0x8000;
 const TC_P: u32 = 0x4000;
@@ -152,6 +152,17 @@ struct Walked {
     entry: Entry,
 }
 
+/// A table descriptor. A refused read gives zero, an invalid descriptor, so the translation fails with a bus error.
+fn descriptor<B: Bus>(bus: &mut B, at: u32) -> u32 {
+    bus.read(at, Size::Long, FunctionCode::SUPERVISOR_DATA)
+        .unwrap_or(0)
+}
+
+/// Writes the used or modified bit back; a refused write loses it.
+fn set_descriptor<B: Bus>(bus: &mut B, at: u32, value: u32) {
+    let _ = bus.write(at, Size::Long, value, FunctionCode::SUPERVISOR_DATA);
+}
+
 /// Walks the tables for `addr`: `None` when a descriptor is invalid. The used bits are written back; the modified bit is
 /// not (the caller does that for a write).
 fn walk<B: Bus + HasMmu040>(bus: &mut B, addr: u32, sup: bool, instr: bool) -> Option<Walked> {
@@ -173,29 +184,29 @@ fn walk<B: Bus + HasMmu040>(bus: &mut B, addr: u32, sup: bool, instr: bool) -> O
     let mut base = root & !0x1FF;
     for (idx, mask) in [(ri, !0x1FFu32), (pi, table_mask)] {
         let at = base.wrapping_add(idx * 4);
-        let d = bus.read(at, Size::L, 5);
+        let d = descriptor(bus, at);
         if d & 3 == 0 {
             return None;
         }
         if d & 8 == 0 {
-            bus.write(at, Size::L, d | 8, 5);
+            set_descriptor(bus, at, d | 8);
         }
         w |= d & 4 != 0;
         base = d & mask;
     }
     let at = base.wrapping_add(gi * 4);
     let mut desc_at = at;
-    let mut d = bus.read(at, Size::L, 5);
+    let mut d = descriptor(bus, at);
     if d & 3 == 2 {
         // indirect: the descriptor holds the address of the page descriptor
         desc_at = d & !3;
-        d = bus.read(desc_at, Size::L, 5);
+        d = descriptor(bus, desc_at);
     }
     if d & 3 == 0 {
         return None;
     }
     if d & 8 == 0 {
-        bus.write(desc_at, Size::L, d | 8, 5);
+        set_descriptor(bus, desc_at, d | 8);
     }
     let page_mask = !((1u32 << shift) - 1);
     Some(Walked {
@@ -218,9 +229,10 @@ fn walk<B: Bus + HasMmu040>(bus: &mut B, addr: u32, sup: bool, instr: bool) -> O
 pub fn translate<B: Bus + HasMmu040>(
     bus: &mut B,
     addr: u32,
-    fc: u8,
+    fc: FunctionCode,
     write: bool,
 ) -> Result<u32, BusFault> {
+    let fc = fc.0;
     if fc == 7 {
         return Ok(addr);
     }
@@ -253,8 +265,8 @@ pub fn translate<B: Bus + HasMmu040>(
     }
     if write && !entry.m {
         // the first write to the page: the modified bit goes into the descriptor and the ATC entry
-        let d = bus.read(entry.desc, Size::L, 5);
-        bus.write(entry.desc, Size::L, d | 0x10, 5);
+        let d = descriptor(bus, entry.desc);
+        set_descriptor(bus, entry.desc, d | 0x10);
         let m = bus.mmu040();
         if let Some(i) = m.lookup(addr, sup, instr) {
             m.atc[i].m = true;

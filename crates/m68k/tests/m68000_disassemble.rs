@@ -1,19 +1,21 @@
 //! The disassembler's instruction lengths agree with the core: for every opcode word that is not a jump, a trap
 //! or an exception, the length `disassemble` reports equals how far `Cpu::step` moves the PC.
 
+use m68k::m68000::Cpu;
 use m68k::m68000::disassemble::disassemble;
-use m68k::m68000::{BusFault, Cpu, FunctionCode, IackResponse, M68kBus, Size};
+use m68k::{Bus, BusFault, FunctionCode, IackResponse, Size};
 
 const START: u32 = 0x2000;
 
 struct Ram(Vec<u8>);
 
-impl M68kBus for Ram {
+impl Bus for Ram {
     fn read(&mut self, addr: u32, size: Size, _fc: FunctionCode) -> Result<u32, BusFault> {
         let a = addr as usize;
         Ok(match size {
             Size::Byte => self.0[a] as u32,
             Size::Word => u16::from_be_bytes([self.0[a], self.0[a + 1]]) as u32,
+            Size::Long => unreachable!("the 68000 has a 16-bit bus"),
         })
     }
     fn write(
@@ -27,6 +29,7 @@ impl M68kBus for Ram {
         match size {
             Size::Byte => self.0[a] = value as u8,
             Size::Word => self.0[a..a + 2].copy_from_slice(&(value as u16).to_be_bytes()),
+            Size::Long => unreachable!("the 68000 has a 16-bit bus"),
         }
         Ok(())
     }

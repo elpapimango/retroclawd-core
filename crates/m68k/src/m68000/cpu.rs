@@ -1,6 +1,6 @@
 //! Registers, the prefetch queue, bus cycles and exception processing.
 
-use crate::m68000::bus::{FunctionCode, M68kBus, Size};
+use crate::bus::{Bus, FunctionCode, Size};
 use crate::m68000::opcodes::{Op, decode};
 use serde::{Deserialize, Serialize};
 
@@ -86,7 +86,7 @@ pub struct Cpu {
     /// Clocks spent by the current `step` or `reset`.
     #[serde(skip)]
     clocks: u32,
-    /// Internal clocks not yet passed to `M68kBus::sync`.
+    /// Internal clocks not yet passed to `Bus::sync`.
     #[serde(skip)]
     unsynced: u32,
 }
@@ -207,7 +207,7 @@ impl Cpu {
         self.unsynced += n;
     }
 
-    pub(crate) fn flush_sync<B: M68kBus>(&mut self, bus: &mut B) {
+    pub(crate) fn flush_sync<B: Bus>(&mut self, bus: &mut B) {
         if self.unsynced != 0 {
             bus.sync(self.unsynced);
             self.unsynced = 0;
@@ -215,7 +215,7 @@ impl Cpu {
     }
 
     /// One read cycle (4 clocks). A word at an odd address is an address error, raised before the cycle.
-    pub(crate) fn bus_read<B: M68kBus>(
+    pub(crate) fn bus_read<B: Bus>(
         &mut self,
         bus: &mut B,
         addr: u32,
@@ -243,7 +243,7 @@ impl Cpu {
     }
 
     /// One write cycle (4 clocks).
-    pub(crate) fn bus_write<B: M68kBus>(
+    pub(crate) fn bus_write<B: Bus>(
         &mut self,
         bus: &mut B,
         addr: u32,
@@ -273,7 +273,7 @@ impl Cpu {
     /// The reset exception (UM 6.3.1): S set, T cleared, mask 7; the SSP from vector long 0 and the PC from long 1,
     /// both in supervisor program space; nothing is stacked. Then the prefetch queue is filled from the new PC.
     /// UM Table 8-14: 40 clocks, 6 reads. UM 6.3.1 does not specify the condition codes; they are kept.
-    pub fn reset<B: M68kBus>(&mut self, bus: &mut B) -> u32 {
+    pub fn reset<B: Bus>(&mut self, bus: &mut B) -> u32 {
         self.clocks = 0;
         self.unsynced = 0;
         self.run = RunState::Running;
@@ -287,7 +287,7 @@ impl Cpu {
         self.clocks
     }
 
-    fn reset_reads<B: M68kBus>(&mut self, bus: &mut B) -> Result<(), Fault> {
+    fn reset_reads<B: Bus>(&mut self, bus: &mut B) -> Result<(), Fault> {
         let fc = FunctionCode::SUPERVISOR_PROGRAM;
         self.idle(16);
         let hi = self.bus_read(bus, 0, Size::Word, fc, true)?;
@@ -300,7 +300,7 @@ impl Cpu {
     }
 
     /// Executes one instruction (or, when stopped or halted, lets 4 clocks pass). Returns the clocks it took.
-    pub fn step<B: M68kBus>(&mut self, bus: &mut B) -> u32 {
+    pub fn step<B: Bus>(&mut self, bus: &mut B) -> u32 {
         self.clocks = 0;
         match self.run {
             RunState::Halted => self.idle(4),
@@ -330,7 +330,7 @@ impl Cpu {
         self.clocks
     }
 
-    fn execute<B: M68kBus>(&mut self, bus: &mut B, opcode: u16) -> Result<(), Fault> {
+    fn execute<B: Bus>(&mut self, bus: &mut B, opcode: u16) -> Result<(), Fault> {
         match decode(opcode) {
             Op::Nop => self.prefetch_next(bus),
             Op::Move(sz) => self.op_move(bus, opcode, sz),
@@ -401,7 +401,7 @@ impl Cpu {
     }
 
     /// The fetch that ends an instruction: the queue moves up one word and the word after it is read.
-    pub(crate) fn prefetch_next<B: M68kBus>(&mut self, bus: &mut B) -> Result<(), Fault> {
+    pub(crate) fn prefetch_next<B: Bus>(&mut self, bus: &mut B) -> Result<(), Fault> {
         self.pc = self.pc.wrapping_add(2);
         self.prefetch[0] = self.prefetch[1];
         let fc = self.program_fc();
@@ -411,7 +411,7 @@ impl Cpu {
     }
 
     /// Takes the extension word at the head of the queue and refills it.
-    pub(crate) fn extension<B: M68kBus>(&mut self, bus: &mut B) -> Result<u16, Fault> {
+    pub(crate) fn extension<B: Bus>(&mut self, bus: &mut B) -> Result<u16, Fault> {
         let word = self.prefetch[1];
         self.pc = self.pc.wrapping_add(2);
         let fc = self.program_fc();
@@ -422,18 +422,14 @@ impl Cpu {
 
     /// The fetch that ends an instruction, then `n` internal clocks: an operation on registers reads the next word
     /// first and finishes its arithmetic after it (SingleStepTests).
-    pub(crate) fn prefetch_then_idle<B: M68kBus>(
-        &mut self,
-        bus: &mut B,
-        n: u32,
-    ) -> Result<(), Fault> {
+    pub(crate) fn prefetch_then_idle<B: Bus>(&mut self, bus: &mut B, n: u32) -> Result<(), Fault> {
         self.prefetch_next(bus)?;
         self.idle(n);
         Ok(())
     }
 
     /// Like `extension`, with `internal` clocks between taking the word and reading the next one.
-    pub(crate) fn extension_after<B: M68kBus>(
+    pub(crate) fn extension_after<B: Bus>(
         &mut self,
         bus: &mut B,
         internal: u32,
@@ -448,7 +444,7 @@ impl Cpu {
     }
 
     /// Reloads both prefetch words from `pc` (after a jump or an exception).
-    pub(crate) fn fill_prefetch<B: M68kBus>(&mut self, bus: &mut B) -> Result<(), Fault> {
+    pub(crate) fn fill_prefetch<B: Bus>(&mut self, bus: &mut B) -> Result<(), Fault> {
         let fc = self.program_fc();
         self.prefetch[0] = self.bus_read(bus, self.pc, Size::Word, fc, true)? as u16;
         self.prefetch[1] =
@@ -460,7 +456,7 @@ impl Cpu {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::m68000::{BusFault, IackResponse};
+    use crate::{BusFault, IackResponse};
 
     /// 16 MB of flat RAM recording every bus cycle.
     struct Ram {
@@ -468,13 +464,14 @@ mod tests {
         cycles: Vec<(bool, u32, Size, FunctionCode)>,
     }
 
-    impl M68kBus for Ram {
+    impl Bus for Ram {
         fn read(&mut self, addr: u32, size: Size, fc: FunctionCode) -> Result<u32, BusFault> {
             self.cycles.push((false, addr, size, fc));
             let a = addr as usize;
             Ok(match size {
                 Size::Byte => self.mem[a] as u32,
                 Size::Word => u16::from_be_bytes([self.mem[a], self.mem[a + 1]]) as u32,
+                Size::Long => unreachable!("the 68000 has a 16-bit bus"),
             })
         }
         fn write(
@@ -489,6 +486,7 @@ mod tests {
             match size {
                 Size::Byte => self.mem[a] = value as u8,
                 Size::Word => self.mem[a..a + 2].copy_from_slice(&(value as u16).to_be_bytes()),
+                Size::Long => unreachable!("the 68000 has a 16-bit bus"),
             }
             Ok(())
         }

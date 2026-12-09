@@ -1,7 +1,7 @@
 //! Single-bit operations BTST, BCHG, BCLR, BSET (dynamic: bit number in Dn; static: in an extension word) and
 //! TAS (PRM chapter 4). On a data register the bit number is taken modulo 32, on memory (a byte) modulo 8.
 
-use crate::m68000::bus::M68kBus;
+use crate::bus::Bus;
 use crate::m68000::cpu::{Cpu, Fault};
 use crate::m68000::ea::Loc;
 use crate::m68000::opcodes::Sz;
@@ -9,7 +9,7 @@ use crate::m68000::ops::move_::src_field;
 
 impl Cpu {
     /// `kind` is bits 7-6: 0 BTST, 1 BCHG, 2 BCLR, 3 BSET.
-    pub(crate) fn op_bit<B: M68kBus>(
+    pub(crate) fn op_bit<B: Bus>(
         &mut self,
         bus: &mut B,
         op: u16,
@@ -56,7 +56,7 @@ impl Cpu {
     }
 
     /// TAS: test a byte, then set its bit 7 with an indivisible read-modify-write cycle.
-    pub(crate) fn op_tas<B: M68kBus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
+    pub(crate) fn op_tas<B: Bus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
         let (m, r) = src_field(op);
         let dst = self.ea(bus, m, r, Sz::B, false)?;
         let v = self.read_loc(bus, dst, Sz::B)?;

@@ -33,23 +33,42 @@ impl HasPmmu for Machine {
 }
 
 impl Bus for Machine {
-    fn read(&mut self, addr: u32, size: Size, _fc: u8) -> u32 {
-        let a = addr as usize;
-        if a + size.bytes() as usize > self.mem.len() {
-            return 0;
-        }
-        (0..size.bytes() as usize).fold(0, |v, i| v << 8 | self.mem[a + i] as u32)
+    fn read(
+        &mut self,
+        addr: u32,
+        size: Size,
+        _fc: m68k::FunctionCode,
+    ) -> Result<u32, m68k::BusFault> {
+        Ok({
+            let a = addr as usize;
+            if a + size.bytes() as usize > self.mem.len() {
+                return Ok(0);
+            }
+            (0..size.bytes() as usize).fold(0, |v, i| v << 8 | self.mem[a + i] as u32)
+        })
     }
-    fn write(&mut self, addr: u32, size: Size, value: u32, _fc: u8) {
+    fn write(
+        &mut self,
+        addr: u32,
+        size: Size,
+        value: u32,
+        _fc: m68k::FunctionCode,
+    ) -> Result<(), m68k::BusFault> {
         let a = addr as usize;
         if a + size.bytes() as usize > self.mem.len() {
-            return;
+            return Ok(());
         }
         for i in 0..size.bytes() as usize {
             self.mem[a + i] = (value >> (8 * (size.bytes() as usize - 1 - i))) as u8;
         }
+        Ok(())
     }
-    fn translate(&mut self, addr: u32, fc: u8, write: bool) -> Result<u32, BusFault> {
+    fn translate(
+        &mut self,
+        addr: u32,
+        fc: m68k::FunctionCode,
+        write: bool,
+    ) -> Result<u32, BusFault> {
         pmmu::translate(self, addr, fc, write)
     }
     fn coprocessor(&mut self, cpu: &mut Cpu, id: u8, op: u16) -> CoprocessorResult {
@@ -160,7 +179,7 @@ fn early_termination_maps_a_large_region() {
 
 impl Machine {
     fn translate(&mut self, a: u32, fc: u8, w: bool) -> Result<u32, BusFault> {
-        Bus::translate(self, a, fc, w)
+        Bus::translate(self, a, m68k::FunctionCode(fc), w)
     }
 }
 

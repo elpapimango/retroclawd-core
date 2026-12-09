@@ -10,18 +10,32 @@ struct Sys {
 }
 
 impl Bus for Sys {
-    fn read(&mut self, addr: u32, size: Size, _fc: u8) -> u32 {
-        let a = addr as usize;
-        (0..size.bytes() as usize).fold(0u32, |v, i| {
-            v << 8 | self.ram[(a + i) % self.ram.len()] as u32
+    fn read(
+        &mut self,
+        addr: u32,
+        size: Size,
+        _fc: m68k::FunctionCode,
+    ) -> Result<u32, m68k::BusFault> {
+        Ok({
+            let a = addr as usize;
+            (0..size.bytes() as usize).fold(0u32, |v, i| {
+                v << 8 | self.ram[(a + i) % self.ram.len()] as u32
+            })
         })
     }
-    fn write(&mut self, addr: u32, size: Size, value: u32, _fc: u8) {
+    fn write(
+        &mut self,
+        addr: u32,
+        size: Size,
+        value: u32,
+        _fc: m68k::FunctionCode,
+    ) -> Result<(), m68k::BusFault> {
         let n = size.bytes() as usize;
         let len = self.ram.len();
         for i in 0..n {
             self.ram[(addr as usize + i) % len] = (value >> (8 * (n - 1 - i))) as u8;
         }
+        Ok(())
     }
     fn coprocessor(&mut self, cpu: &mut Cpu, id: u8, opcode: u16) -> CoprocessorResult {
         if id != 1 {

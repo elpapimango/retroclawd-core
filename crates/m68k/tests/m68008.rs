@@ -9,16 +9,31 @@ struct Ram {
 }
 
 impl Bus for Ram {
-    fn read(&mut self, addr: u32, size: Size, _fc: u8) -> u32 {
-        self.log.push((addr, size, false));
-        (0..size.bytes() as usize).fold(0u32, |v, i| v << 8 | self.mem[addr as usize + i] as u32)
+    fn read(
+        &mut self,
+        addr: u32,
+        size: Size,
+        _fc: m68k::FunctionCode,
+    ) -> Result<u32, m68k::BusFault> {
+        Ok({
+            self.log.push((addr, size, false));
+            (0..size.bytes() as usize)
+                .fold(0u32, |v, i| v << 8 | self.mem[addr as usize + i] as u32)
+        })
     }
-    fn write(&mut self, addr: u32, size: Size, value: u32, _fc: u8) {
+    fn write(
+        &mut self,
+        addr: u32,
+        size: Size,
+        value: u32,
+        _fc: m68k::FunctionCode,
+    ) -> Result<(), m68k::BusFault> {
         self.log.push((addr, size, true));
         let n = size.bytes() as usize;
         for i in 0..n {
             self.mem[addr as usize + i] = (value >> (8 * (n - 1 - i))) as u8;
         }
+        Ok(())
     }
 }
 
@@ -54,7 +69,7 @@ fn every_access_reaches_the_bus_as_bytes_in_address_order() {
     let (mut cpu, mut ram) = machine(&[0x23FC, 0x1122, 0x3344, 0x0000, 0x3000]);
     cpu.step(&mut ram);
     assert!(
-        ram.log.iter().all(|&(_, s, _)| s == Size::B),
+        ram.log.iter().all(|&(_, s, _)| s == Size::Byte),
         "{:?}",
         ram.log
     );

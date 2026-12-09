@@ -17,6 +17,7 @@
 //! the exact internal state in the stack frames of address errors (the fields are filled in as far as they are known).
 #![forbid(unsafe_code)]
 
+mod bus;
 mod cpu;
 pub mod disassemble;
 mod ea;
@@ -25,5 +26,6 @@ mod fields;
 pub mod m68000;
 mod timing;
 
-pub use cpu::{Bus, BusFault, CoprocessorResult, Cpu, CpuFault, Iack, Model, Regs040, Size};
+pub use bus::{Bus, BusFault, CoprocessorResult, FunctionCode, IackResponse, Size};
+pub use cpu::{Cpu, CpuFault, Model, Regs040};
 pub use ea::CpOperand;

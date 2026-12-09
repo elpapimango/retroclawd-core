@@ -1,6 +1,7 @@
 //! Effective addresses: decoding the mode and register fields, the extension words, and reading and writing the operand.
 
-use crate::cpu::{Bus, Cpu, Exc, Size};
+use crate::bus::{Bus, Size};
+use crate::cpu::{Cpu, Exc};
 
 /// A decoded operand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,7 +22,7 @@ impl Cpu {
     }
 
     fn increment(&self, reg: u8, size: Size) -> u32 {
-        if reg == 7 && size == Size::B {
+        if reg == 7 && size == Size::Byte {
             2
         } else {
             size.bytes()
@@ -95,20 +96,20 @@ impl Cpu {
             // pre-indexed: indirect through (base + bd + index), then add the outer displacement
             let ptr = b.wrapping_add(bd).wrapping_add(idx);
             let od = od(self, bus)?;
-            let m = self.rd(bus, ptr, Size::L)?;
+            let m = self.rd(bus, ptr, Size::Long)?;
             return Ok(m.wrapping_add(od));
         }
         if !index_suppress {
             // post-indexed: indirect through (base + bd), then add the index and the outer displacement
             let ptr = b.wrapping_add(bd);
             let od = od(self, bus)?;
-            let m = self.rd(bus, ptr, Size::L)?;
+            let m = self.rd(bus, ptr, Size::Long)?;
             return Ok(m.wrapping_add(idx).wrapping_add(od));
         }
         // index suppressed with memory indirection
         let ptr = b.wrapping_add(bd);
         let od = od(self, bus)?;
-        let m = self.rd(bus, ptr, Size::L)?;
+        let m = self.rd(bus, ptr, Size::Long)?;
         Ok(m.wrapping_add(od))
     }
 
@@ -158,9 +159,9 @@ impl Cpu {
                     Ea::Mem(self.index_mode(bus, 0, pc_ext, true)?)
                 }
                 4 => Ea::Imm(match size {
-                    Size::B => self.fetch_word(bus)? as u32 & 0xFF,
-                    Size::W => self.fetch_word(bus)? as u32,
-                    Size::L => self.fetch_long(bus)?,
+                    Size::Byte => self.fetch_word(bus)? as u32 & 0xFF,
+                    Size::Word => self.fetch_word(bus)? as u32,
+                    Size::Long => self.fetch_long(bus)?,
                 }),
                 _ => return Err(self.illegal()),
             },
@@ -207,7 +208,7 @@ impl Cpu {
             7 if reg <= 3 => {}
             _ => return Err(self.illegal()),
         }
-        match self.decode_ea(bus, mode, reg, Size::L)? {
+        match self.decode_ea(bus, mode, reg, Size::Long)? {
             Ea::Mem(a) => Ok(a),
             _ => Err(self.illegal()),
         }
@@ -290,7 +291,7 @@ impl Cpu {
                     }
                 }
             }
-            _ => match self.decode_ea(bus, mode, reg, Size::L).map_err(f)? {
+            _ => match self.decode_ea(bus, mode, reg, Size::Long).map_err(f)? {
                 Ea::Mem(a) => CpOperand::Mem(a),
                 _ => return Err(crate::cpu::CpuFault),
             },

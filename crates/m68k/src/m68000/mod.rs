@@ -5,7 +5,6 @@
 //! cited as "PRM". Instruction behaviour and cycle counts are checked against SingleStepTests/680x0
 //! (`tests/singlestep.rs`, fetched at test time).
 
-mod bus;
 mod cpu;
 pub mod disassemble;
 mod ea;
@@ -13,6 +12,5 @@ mod exception;
 pub mod opcodes;
 mod ops;
 
-pub use bus::{BusFault, FunctionCode, IackResponse, M68kBus, Size};
 pub use cpu::{Cpu, RunState};
 pub use exception::{ExceptionRecord, FaultInfo};

@@ -5,7 +5,8 @@
 //! one of the interrupt's 5 reads. The cases the SingleStepTests do cover (CHK, divide by zero, address errors on odd
 //! pointers) are not repeated here. Also pinned: where the interrupt level is sampled.
 
-use m68k::m68000::{BusFault, Cpu, FunctionCode, IackResponse, M68kBus, RunState, Size};
+use m68k::m68000::{Cpu, RunState};
+use m68k::{Bus as M68kBus, BusFault, FunctionCode, IackResponse, Size};
 
 const SSP: u32 = 0x1000;
 const START: u32 = 0x2000;
@@ -59,6 +60,7 @@ impl M68kBus for Bus {
         Ok(match size {
             Size::Byte => self.mem[a] as u32,
             Size::Word => u16::from_be_bytes([self.mem[a], self.mem[a + 1]]) as u32,
+            Size::Long => unreachable!("the 68000 has a 16-bit bus"),
         })
     }
 
@@ -75,6 +77,7 @@ impl M68kBus for Bus {
         match size {
             Size::Byte => self.mem[a] = value as u8,
             Size::Word => self.mem[a..a + 2].copy_from_slice(&(value as u16).to_be_bytes()),
+            Size::Long => unreachable!("the 68000 has a 16-bit bus"),
         }
         Ok(())
     }
