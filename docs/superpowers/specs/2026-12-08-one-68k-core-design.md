@@ -1,6 +1,6 @@
 # One 68k core
 
-2026-12-08. Status: written, awaiting the owner's approval.
+2026-12-08. Status: approved by the owner 2026-12-08.
 
 ## Why
 
