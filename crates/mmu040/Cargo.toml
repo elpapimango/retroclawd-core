@@ -1,6 +1,6 @@
 [package]
 name = "rc-mmu040"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/elpapimango/retroclawd-core"
@@ -11,4 +11,4 @@ description = "MC68040 on-chip memory management units (instruction and data) fo
 name = "mmu040"
 
 [dependencies]
-m68k = { package = "rc-m68k", path = "../m68k", version = "0.3" }
+m68k = { package = "rc-m68k", path = "../m68k", version = "0.4" }

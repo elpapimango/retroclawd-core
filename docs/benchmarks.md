@@ -40,6 +40,8 @@ The summary reads the names from the program's PDB (samply's own come out as `fu
 
 ### Where three cores spend their time (`mixed`, 2026-12-08)
 
+The `mc68000` rows are `rc-m68k`'s bus-cycle-exact engine (`m68000`), a crate of its own when these were measured.
+
 | Row | In the core | Largest parts |
 |---|---|---|
 | `z80//mixed` | 75 % | `step` 26 %, `ldir` 9 %, `alu_a_r` 7 %, `reg_get` 4 %, `ld_r_r` 4 %, `refresh` 3 % |
