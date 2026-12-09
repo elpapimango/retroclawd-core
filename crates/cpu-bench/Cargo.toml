@@ -1,0 +1,18 @@
+[package]
+name = "cpu-bench"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Speed measurements of the CPU cores of this workspace (not published)"
+publish = false
+
+[dependencies]
+machine = { package = "rc-machine", path = "../machine" }
+mos6502 = { package = "rc-mos6502", path = "../mos6502" }
+huc6280 = { package = "rc-huc6280", path = "../huc6280" }
+spc700 = { package = "rc-spc700", path = "../spc700" }
+w65c816 = { package = "rc-w65c816", path = "../w65c816" }
+z80 = { package = "rc-z80", path = "../z80" }
+m68k = { package = "rc-m68k", path = "../m68k" }
+mc68000 = { package = "rc-mc68000", path = "../mc68000" }
+gsu = { package = "rc-gsu", path = "../gsu" }
