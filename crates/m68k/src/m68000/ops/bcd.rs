@@ -1,10 +1,10 @@
 //! Binary-coded decimal ABCD, SBCD, NBCD; and the instructions that trap: CHK, TRAP, TRAPV (PRM chapter 4).
 //! The BCD flags N and V, undefined in PRM, follow the hardware as SingleStepTests records it.
 
-use crate::bus::M68kBus;
-use crate::cpu::{Cpu, Fault};
-use crate::opcodes::Sz;
-use crate::ops::move_::src_field;
+use crate::m68000::bus::M68kBus;
+use crate::m68000::cpu::{Cpu, Fault};
+use crate::m68000::opcodes::Sz;
+use crate::m68000::ops::move_::src_field;
 
 pub(crate) const VECTOR_CHK: u8 = 6;
 pub(crate) const VECTOR_TRAPV: u8 = 7;

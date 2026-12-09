@@ -1,9 +1,9 @@
 //! Data movement: MOVE, MOVEA, MOVEQ, LEA, PEA, CLR, TST, EXG, SWAP, EXT (PRM chapter 4).
 
-use crate::bus::M68kBus;
-use crate::cpu::{Cpu, Fault};
-use crate::ea::{Loc, sext8, sext16};
-use crate::opcodes::Sz;
+use crate::m68000::bus::M68kBus;
+use crate::m68000::cpu::{Cpu, Fault};
+use crate::m68000::ea::{Loc, sext8, sext16};
+use crate::m68000::opcodes::Sz;
 
 /// The source field (bits 5-0) of an opcode.
 pub(crate) fn src_field(op: u16) -> (u16, u16) {

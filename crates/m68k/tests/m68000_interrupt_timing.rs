@@ -5,7 +5,7 @@
 //! one of the interrupt's 5 reads. The cases the SingleStepTests do cover (CHK, divide by zero, address errors on odd
 //! pointers) are not repeated here. Also pinned: where the interrupt level is sampled.
 
-use mc68000::{BusFault, Cpu, FunctionCode, IackResponse, M68kBus, RunState, Size};
+use m68k::m68000::{BusFault, Cpu, FunctionCode, IackResponse, M68kBus, RunState, Size};
 
 const SSP: u32 = 0x1000;
 const START: u32 = 0x2000;

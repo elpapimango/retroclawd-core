@@ -1,7 +1,7 @@
 //! Exception behaviour SingleStepTests does not cover: interrupts, STOP, trace, RESET, the illegal-instruction
 //! vectors and the double bus fault. Expected values are from the User's Manual (UM section 6, Table 8-14).
 
-use mc68000::{BusFault, Cpu, FunctionCode, IackResponse, M68kBus, RunState, Size};
+use m68k::m68000::{BusFault, Cpu, FunctionCode, IackResponse, M68kBus, RunState, Size};
 
 const SSP: u32 = 0x1000;
 const START: u32 = 0x2000;

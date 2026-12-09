@@ -5,9 +5,9 @@
 //! and SR (group 0 also the access information, Figure 6-7), fetch the vector and refill the prefetch queue.
 //! What a group 0 frame holds and when its cycles happen are checked against SingleStepTests.
 
-use crate::bus::{FunctionCode, IackResponse, M68kBus};
-use crate::cpu::{Cpu, Fault, RunState, SR_MASK, SR_S, SR_T};
-use crate::opcodes::Sz;
+use crate::m68000::bus::{FunctionCode, IackResponse, M68kBus};
+use crate::m68000::cpu::{Cpu, Fault, RunState, SR_MASK, SR_S, SR_T};
+use crate::m68000::opcodes::Sz;
 
 pub(crate) const VECTOR_BUS_ERROR: u8 = 2;
 pub(crate) const VECTOR_ADDRESS_ERROR: u8 = 3;
@@ -96,16 +96,17 @@ impl Cpu {
     fn take_vector<B: M68kBus>(&mut self, bus: &mut B, vector: u8) -> Result<(), Fault> {
         let fc = FunctionCode::SUPERVISOR_DATA;
         let addr = vector as u32 * 4;
-        let hi = self.bus_read(bus, addr, crate::bus::Size::Word, fc, false)?;
-        let lo = self.bus_read(bus, addr + 2, crate::bus::Size::Word, fc, false)?;
+        let hi = self.bus_read(bus, addr, crate::m68000::bus::Size::Word, fc, false)?;
+        let lo = self.bus_read(bus, addr + 2, crate::m68000::bus::Size::Word, fc, false)?;
         self.pc = hi << 16 | lo;
         let fc = self.program_fc();
-        self.prefetch[0] = self.bus_read(bus, self.pc, crate::bus::Size::Word, fc, true)? as u16;
+        self.prefetch[0] =
+            self.bus_read(bus, self.pc, crate::m68000::bus::Size::Word, fc, true)? as u16;
         self.idle(2);
         self.prefetch[1] = self.bus_read(
             bus,
             self.pc.wrapping_add(2),
-            crate::bus::Size::Word,
+            crate::m68000::bus::Size::Word,
             fc,
             true,
         )? as u16;

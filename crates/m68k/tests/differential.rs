@@ -1,4 +1,4 @@
-//! The 68000 mode of this core against `rc-mc68000` (which SingleStepTests checks): random legal instructions with
+//! The 68000 mode of this core against the `m68000` module (which SingleStepTests checks): random legal instructions with
 //! random operands, one step each from the same state. D0-D7, A0-A7, SR, PC and the memory written must agree.
 //! Cases where either core takes an address error are skipped (the frames of those are the older core's business).
 //!
@@ -61,36 +61,38 @@ impl m68k::Bus for NewBus {
 
 struct OldBus(Mem);
 
-impl mc68000::M68kBus for OldBus {
+impl m68k::m68000::M68kBus for OldBus {
     fn read(
         &mut self,
         addr: u32,
-        size: mc68000::Size,
-        _fc: mc68000::FunctionCode,
-    ) -> Result<u32, mc68000::BusFault> {
+        size: m68k::m68000::Size,
+        _fc: m68k::m68000::FunctionCode,
+    ) -> Result<u32, m68k::m68000::BusFault> {
         Ok(match size {
-            mc68000::Size::Byte => self.0.get(addr) as u32,
-            mc68000::Size::Word => (self.0.get(addr) as u32) << 8 | self.0.get(addr + 1) as u32,
+            m68k::m68000::Size::Byte => self.0.get(addr) as u32,
+            m68k::m68000::Size::Word => {
+                (self.0.get(addr) as u32) << 8 | self.0.get(addr + 1) as u32
+            }
         })
     }
     fn write(
         &mut self,
         addr: u32,
-        size: mc68000::Size,
+        size: m68k::m68000::Size,
         v: u32,
-        _fc: mc68000::FunctionCode,
-    ) -> Result<(), mc68000::BusFault> {
+        _fc: m68k::m68000::FunctionCode,
+    ) -> Result<(), m68k::m68000::BusFault> {
         match size {
-            mc68000::Size::Byte => self.0.set(addr, v as u8),
-            mc68000::Size::Word => {
+            m68k::m68000::Size::Byte => self.0.set(addr, v as u8),
+            m68k::m68000::Size::Word => {
                 self.0.set(addr, (v >> 8) as u8);
                 self.0.set(addr + 1, v as u8);
             }
         }
         Ok(())
     }
-    fn iack(&mut self, _level: u8) -> mc68000::IackResponse {
-        mc68000::IackResponse::Autovector
+    fn iack(&mut self, _level: u8) -> m68k::m68000::IackResponse {
+        m68k::m68000::IackResponse::Autovector
     }
 }
 
@@ -112,7 +114,7 @@ fn run_case(rng: &mut Rng) -> Option<String> {
     // a legal-looking opcode for the old core
     let word = loop {
         let w = rng.next() as u16;
-        if mc68000::opcodes::find(w).is_some() {
+        if m68k::m68000::opcodes::find(w).is_some() {
             break w;
         }
     };
@@ -164,7 +166,7 @@ fn run_case(rng: &mut Rng) -> Option<String> {
     new.step(&mut nb);
 
     // old core
-    let mut old = mc68000::Cpu::new();
+    let mut old = m68k::m68000::Cpu::new();
     old.d = d;
     old.a[..7].copy_from_slice(&a[..7]);
     old.usp = usp;

@@ -2,11 +2,11 @@
 //! RESET; and the multi-register moves MOVEM and MOVEP (PRM chapters 4 and 6). Privileged instructions in user
 //! mode raise a privilege violation (vector 8).
 
-use crate::bus::{M68kBus, Size};
-use crate::cpu::{Cpu, Fault, SR_S};
-use crate::ea::{Loc, sext16};
-use crate::opcodes::{Logic, Sz};
-use crate::ops::move_::src_field;
+use crate::m68000::bus::{M68kBus, Size};
+use crate::m68000::cpu::{Cpu, Fault, SR_S};
+use crate::m68000::ea::{Loc, sext16};
+use crate::m68000::opcodes::{Logic, Sz};
+use crate::m68000::ops::move_::src_field;
 
 pub(crate) const VECTOR_PRIVILEGE: u8 = 8;
 

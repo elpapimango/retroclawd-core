@@ -1,8 +1,8 @@
 //! The disassembler's instruction lengths agree with the core: for every opcode word that is not a jump, a trap
 //! or an exception, the length `disassemble` reports equals how far `Cpu::step` moves the PC.
 
-use mc68000::disassemble::disassemble;
-use mc68000::{BusFault, Cpu, FunctionCode, IackResponse, M68kBus, Size};
+use m68k::m68000::disassemble::disassemble;
+use m68k::m68000::{BusFault, Cpu, FunctionCode, IackResponse, M68kBus, Size};
 
 const START: u32 = 0x2000;
 

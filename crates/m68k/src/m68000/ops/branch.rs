@@ -3,11 +3,11 @@
 //! A branch or jump displacement that is already in the prefetch queue is used from there without a new bus
 //! cycle; the target is then fetched into an empty queue (two reads). Clock counts: UM Tables 8-9 and 8-10.
 
-use crate::bus::{M68kBus, Size};
-use crate::cpu::{Cpu, Fault};
-use crate::ea::{Loc, sext8, sext16};
-use crate::opcodes::Sz;
-use crate::ops::move_::src_field;
+use crate::m68000::bus::{M68kBus, Size};
+use crate::m68000::cpu::{Cpu, Fault};
+use crate::m68000::ea::{Loc, sext8, sext16};
+use crate::m68000::opcodes::Sz;
+use crate::m68000::ops::move_::src_field;
 
 impl Cpu {
     /// Condition `cc` (PRM Table 3-19) against the current flags.

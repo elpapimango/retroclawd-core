@@ -4,11 +4,11 @@
 //! Timing: the bus cycles fall out of the operand accesses; the internal clocks added here are the differences UM
 //! Tables 8-4 to 8-7 give for long operations on registers and for address-register destinations.
 
-use crate::bus::{M68kBus, Size};
-use crate::cpu::{Cpu, Fault};
-use crate::ea::{Loc, sext16};
-use crate::opcodes::{Alu, Sz};
-use crate::ops::move_::src_field;
+use crate::m68000::bus::{M68kBus, Size};
+use crate::m68000::cpu::{Cpu, Fault};
+use crate::m68000::ea::{Loc, sext16};
+use crate::m68000::opcodes::{Alu, Sz};
+use crate::m68000::ops::move_::src_field;
 
 const X: u16 = 0x10;
 const N: u16 = 0x08;

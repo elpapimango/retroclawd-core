@@ -2,15 +2,15 @@
 //! used only here as an oracle and never linked into a machine. Random legal instructions with random operands,
 //! one step each from the same state; D0-D7, A0-A7, SR and PC must agree. Long, so `#[ignore]`:
 //!
-//!     cargo test --release -p mc68000 --test differential -- --ignored
+//!     cargo test --release -p rc-m68k --test m68000_differential -- --ignored
 //!
 //! Exceptions are compared by SingleStepTests, not here: a case where either core ends in an exception handler,
 //! or `m68k` runs on to an odd address without the address error the test data has, is not counted. Known
 //! disagreements are listed in `differs` (with why we keep our behaviour).
 
-use mc68000::disassemble::disassemble;
-use mc68000::opcodes::find;
-use mc68000::{BusFault, Cpu, FunctionCode, IackResponse, M68kBus, Size};
+use m68k::m68000::disassemble::disassemble;
+use m68k::m68000::opcodes::find;
+use m68k::m68000::{BusFault, Cpu, FunctionCode, IackResponse, M68kBus, Size};
 
 const START: u32 = 0x2000;
 const MASK: u32 = 0xFF_FFFF;
@@ -61,7 +61,7 @@ impl M68kBus for Ram {
     }
 }
 
-impl m68k::AddressBus for Ram {
+impl m68k_oracle::AddressBus for Ram {
     fn read_byte(&mut self, addr: u32) -> u8 {
         self.b(addr)
     }
@@ -149,8 +149,8 @@ fn random_instruction_streams_match_m68k() {
         ours.step(&mut ours_bus);
 
         let mut theirs_bus = mem;
-        let mut theirs = m68k::CpuCore::new();
-        theirs.set_cpu_type(m68k::CpuType::M68000);
+        let mut theirs = m68k_oracle::CpuCore::new();
+        theirs.set_cpu_type(m68k_oracle::CpuType::M68000);
         theirs.reset(&mut theirs_bus);
         for (i, &v) in d.iter().enumerate() {
             theirs.set_d(i, v);

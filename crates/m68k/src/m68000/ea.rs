@@ -3,9 +3,9 @@
 //! Timing (UM Table 8-1): extension words come through the prefetch queue (4 clocks each); `-(An)` and the two
 //! indexed modes spend 2 internal clocks computing the address, except `-(An)` as a MOVE destination.
 
-use crate::bus::{M68kBus, Size};
-use crate::cpu::{Cpu, Fault};
-use crate::opcodes::Sz;
+use crate::m68000::bus::{M68kBus, Size};
+use crate::m68000::cpu::{Cpu, Fault};
+use crate::m68000::opcodes::Sz;
 
 /// Where an operand lives once its effective address is computed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

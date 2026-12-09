@@ -1,10 +1,10 @@
 //! Logical operations: AND, OR, EOR (register, memory and immediate forms) and NOT (PRM chapter 4).
 
-use crate::bus::M68kBus;
-use crate::cpu::{Cpu, Fault};
-use crate::ea::Loc;
-use crate::opcodes::{Logic, Sz};
-use crate::ops::move_::src_field;
+use crate::m68000::bus::M68kBus;
+use crate::m68000::cpu::{Cpu, Fault};
+use crate::m68000::ea::Loc;
+use crate::m68000::opcodes::{Logic, Sz};
+use crate::m68000::ops::move_::src_field;
 
 fn apply(logic: Logic, d: u32, s: u32) -> u32 {
     match logic {

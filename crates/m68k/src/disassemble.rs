@@ -1,5 +1,5 @@
 //! One-instruction disassembler for the 68000, 68010, 68020 and 68030 integer instruction sets, in the same Motorola
-//! syntax as `mc68000::disassemble` (lower case, `$` hex, PC-relative operands as absolute targets, MOVEM lists as
+//! syntax as `m68000::disassemble` (lower case, `$` hex, PC-relative operands as absolute targets, MOVEM lists as
 //! `d0-d7/a0-a6`). Beyond the 68000 it knows MOVEC, MOVES, RTD, BKPT, EXTB, LINK.L, TRAPcc, CAS/CAS2, CMP2/CHK2,
 //! PACK/UNPK, the long multiply and divide, the bit-field group, 32-bit branch displacements and the full-format
 //! indexed addressing modes (`([bd,an,xn.w*4],od)`). A word that is no instruction for the model, or whose extension
@@ -1195,7 +1195,7 @@ mod tests {
         for op in 0..=0xFFFFu16 {
             let words = [op, exts[0], exts[1], exts[2]];
             let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_be_bytes()).collect();
-            let (want, wl) = mc68000::disassemble::disassemble(&bytes, 0x1000);
+            let (want, wl) = crate::m68000::disassemble::disassemble(&bytes, 0x1000);
             if want.starts_with("dc.") {
                 continue;
             }

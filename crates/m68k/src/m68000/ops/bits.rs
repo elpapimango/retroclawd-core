@@ -1,11 +1,11 @@
 //! Single-bit operations BTST, BCHG, BCLR, BSET (dynamic: bit number in Dn; static: in an extension word) and
 //! TAS (PRM chapter 4). On a data register the bit number is taken modulo 32, on memory (a byte) modulo 8.
 
-use crate::bus::M68kBus;
-use crate::cpu::{Cpu, Fault};
-use crate::ea::Loc;
-use crate::opcodes::Sz;
-use crate::ops::move_::src_field;
+use crate::m68000::bus::M68kBus;
+use crate::m68000::cpu::{Cpu, Fault};
+use crate::m68000::ea::Loc;
+use crate::m68000::opcodes::Sz;
+use crate::m68000::ops::move_::src_field;
 
 impl Cpu {
     /// `kind` is bits 7-6: 0 BTST, 1 BCHG, 2 BCLR, 3 BSET.

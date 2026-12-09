@@ -5,10 +5,10 @@
 //! DIVS follow the hardware's shift-and-subtract loop step by step (the structure UM Table 8-7 leaves as "worst
 //! case 140 / 158"), checked clock for clock against SingleStepTests.
 
-use crate::bus::M68kBus;
-use crate::cpu::{Cpu, Fault};
-use crate::opcodes::Sz;
-use crate::ops::move_::src_field;
+use crate::m68000::bus::M68kBus;
+use crate::m68000::cpu::{Cpu, Fault};
+use crate::m68000::opcodes::Sz;
+use crate::m68000::ops::move_::src_field;
 
 pub(crate) const VECTOR_ZERO_DIVIDE: u8 = 5;
 

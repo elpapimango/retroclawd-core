@@ -12,7 +12,7 @@
 //! translation hooks on `Bus`.
 //!
 //! What is exact: registers, flags, memory results and exceptions of every instruction (the 68000 mode is checked
-//! against `rc-mc68000` on random programs). What is not modelled: the prefetch queue and cycle timing (`step` returns an estimate
+//! against the `m68000` module on random programs). What is not modelled: the prefetch queue and cycle timing (`step` returns an estimate
 //! of the clocks), the caches (the control registers are stored), bus errors (a machine cannot fault an access) and
 //! the exact internal state in the stack frames of address errors (the fields are filled in as far as they are known).
 #![forbid(unsafe_code)]
@@ -22,6 +22,7 @@ pub mod disassemble;
 mod ea;
 mod exec;
 mod fields;
+pub mod m68000;
 mod timing;
 
 pub use cpu::{Bus, BusFault, CoprocessorResult, Cpu, CpuFault, Iack, Model, Regs040, Size};

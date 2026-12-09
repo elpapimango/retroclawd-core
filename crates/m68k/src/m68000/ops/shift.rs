@@ -2,10 +2,10 @@
 //! a memory word (count 1). Flags per PRM 4 (each instruction's condition-code table). UM Table 8-8: register
 //! forms take 6 + 2n (byte, word) or 8 + 2n (long) clocks; memory forms 8 + EA.
 
-use crate::bus::M68kBus;
-use crate::cpu::{Cpu, Fault};
-use crate::opcodes::{Shift, Sz};
-use crate::ops::move_::src_field;
+use crate::m68000::bus::M68kBus;
+use crate::m68000::cpu::{Cpu, Fault};
+use crate::m68000::opcodes::{Shift, Sz};
+use crate::m68000::ops::move_::src_field;
 
 impl Cpu {
     /// Shifts `v` (at `sz`) `count` times; returns the result and sets X, N, Z, V, C.

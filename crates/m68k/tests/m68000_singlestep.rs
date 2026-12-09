@@ -11,7 +11,7 @@
 //! that starts passing fails it too.
 
 use flate2::read::GzDecoder;
-use mc68000::{BusFault, Cpu, FunctionCode, IackResponse, M68kBus, Size};
+use m68k::m68000::{BusFault, Cpu, FunctionCode, IackResponse, M68kBus, Size};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::PathBuf;

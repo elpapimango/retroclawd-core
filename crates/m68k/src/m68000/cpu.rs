@@ -1,7 +1,7 @@
 //! Registers, the prefetch queue, bus cycles and exception processing.
 
-use crate::bus::{FunctionCode, M68kBus, Size};
-use crate::opcodes::{Op, decode};
+use crate::m68000::bus::{FunctionCode, M68kBus, Size};
+use crate::m68000::opcodes::{Op, decode};
 use serde::{Deserialize, Serialize};
 
 pub(crate) const SR_T: u16 = 0x8000;
@@ -74,10 +74,10 @@ pub struct Cpu {
     pub(crate) in_group0: bool,
     /// The bus or address error that halted the CPU (`Cpu::halt_reason`).
     #[serde(skip)]
-    pub(crate) halt_fault: Option<crate::exception::FaultInfo>,
+    pub(crate) halt_fault: Option<crate::m68000::exception::FaultInfo>,
     /// The last exception taken (`Cpu::take_exception`).
     #[serde(skip)]
-    pub(crate) last_exception: Option<crate::exception::ExceptionRecord>,
+    pub(crate) last_exception: Option<crate::m68000::exception::ExceptionRecord>,
     /// The PC a raised group 1/2 exception stacks, and its internal clocks before stacking (`Cpu::raise`).
     #[serde(skip)]
     pub(crate) exception_pc: u32,
@@ -391,9 +391,9 @@ impl Cpu {
             Op::Stop => self.op_stop(bus),
             Op::Illegal => {
                 let vector = match opcode >> 12 {
-                    0xA => crate::exception::VECTOR_LINE_A,
-                    0xF => crate::exception::VECTOR_LINE_F,
-                    _ => crate::exception::VECTOR_ILLEGAL,
+                    0xA => crate::m68000::exception::VECTOR_LINE_A,
+                    0xF => crate::m68000::exception::VECTOR_LINE_F,
+                    _ => crate::m68000::exception::VECTOR_ILLEGAL,
                 };
                 Err(self.raise(vector, self.pc, 4))
             }
@@ -460,7 +460,7 @@ impl Cpu {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BusFault, IackResponse};
+    use crate::m68000::{BusFault, IackResponse};
 
     /// 16 MB of flat RAM recording every bus cycle.
     struct Ram {
