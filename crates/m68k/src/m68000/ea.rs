@@ -3,9 +3,9 @@
 //! Timing (UM Table 8-1): extension words come through the prefetch queue (4 clocks each); `-(An)` and the two
 //! indexed modes spend 2 internal clocks computing the address, except `-(An)` as a MOVE destination.
 
-use crate::bus::{M68kBus, Size};
-use crate::cpu::{Cpu, Fault};
-use crate::opcodes::Sz;
+use crate::bus::{Bus, Size};
+use crate::m68000::cpu::{Cpu, Fault};
+use crate::m68000::opcodes::Sz;
 
 /// Where an operand lives once its effective address is computed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,7 +28,7 @@ impl Cpu {
     /// Computes the effective address of field (`mode`, `reg`) for an operand of size `sz`, consuming extension
     /// words and applying `(An)+`/`-(An)` (a byte on A7 moves it by 2, PRM 2.2.4). `move_dst`: the destination of
     /// a MOVE, whose `-(An)` costs no extra clocks.
-    pub(crate) fn ea<B: M68kBus>(
+    pub(crate) fn ea<B: Bus>(
         &mut self,
         bus: &mut B,
         mode: u16,
@@ -94,7 +94,7 @@ impl Cpu {
     }
 
     /// `(d8,base,Xn)`: the brief extension word (PRM 2.2.7): D/A in bit 15, register in 14-12, W/L in 11, d8 in 7-0.
-    fn indexed<B: M68kBus>(&mut self, bus: &mut B, base: u32) -> Result<u32, Fault> {
+    fn indexed<B: Bus>(&mut self, bus: &mut B, base: u32) -> Result<u32, Fault> {
         // The index is added while the queue refills (SingleStepTests): the 2 internal clocks come first.
         let ext = self.extension_after(bus, 2)? as u32;
         let r = ((ext >> 12) & 7) as usize;
@@ -107,12 +107,7 @@ impl Cpu {
         Ok(base.wrapping_add(x).wrapping_add(sext8(ext)))
     }
 
-    pub(crate) fn read_loc<B: M68kBus>(
-        &mut self,
-        bus: &mut B,
-        loc: Loc,
-        sz: Sz,
-    ) -> Result<u32, Fault> {
+    pub(crate) fn read_loc<B: Bus>(&mut self, bus: &mut B, loc: Loc, sz: Sz) -> Result<u32, Fault> {
         Ok(match loc {
             Loc::D(r) => self.d[r] & sz.mask(),
             Loc::A(r) => self.an(r) & sz.mask(),
@@ -122,7 +117,7 @@ impl Cpu {
     }
 
     /// Like `read_loc`, but a long in memory is read low word first (ADDX/SUBX on `-(An)`).
-    pub(crate) fn read_loc_low_first<B: M68kBus>(
+    pub(crate) fn read_loc_low_first<B: Bus>(
         &mut self,
         bus: &mut B,
         loc: Loc,
@@ -140,7 +135,7 @@ impl Cpu {
     }
 
     /// Writes `v` (its low `sz` bits); a data register keeps its other bits, an address register takes all 32.
-    pub(crate) fn write_loc<B: M68kBus>(
+    pub(crate) fn write_loc<B: Bus>(
         &mut self,
         bus: &mut B,
         loc: Loc,
@@ -157,7 +152,7 @@ impl Cpu {
     }
 
     /// A data read of `sz` at `addr`: a long is two word cycles, high word first.
-    pub(crate) fn read_mem<B: M68kBus>(
+    pub(crate) fn read_mem<B: Bus>(
         &mut self,
         bus: &mut B,
         addr: u32,
@@ -176,7 +171,7 @@ impl Cpu {
     }
 
     /// A data write of `sz` at `addr`: a long is two word cycles, high word first.
-    pub(crate) fn write_mem<B: M68kBus>(
+    pub(crate) fn write_mem<B: Bus>(
         &mut self,
         bus: &mut B,
         addr: u32,
@@ -195,7 +190,7 @@ impl Cpu {
     }
 
     /// The write that ends a read-modify-write instruction: a long goes out low word first (SingleStepTests).
-    pub(crate) fn write_loc_rmw<B: M68kBus>(
+    pub(crate) fn write_loc_rmw<B: Bus>(
         &mut self,
         bus: &mut B,
         loc: Loc,

@@ -1,7 +1,8 @@
 //! Exception behaviour SingleStepTests does not cover: interrupts, STOP, trace, RESET, the illegal-instruction
 //! vectors and the double bus fault. Expected values are from the User's Manual (UM section 6, Table 8-14).
 
-use mc68000::{BusFault, Cpu, FunctionCode, IackResponse, M68kBus, RunState, Size};
+use m68k::m68000::{Cpu, RunState};
+use m68k::{Bus as M68kBus, BusFault, FunctionCode, IackResponse, Size};
 
 const SSP: u32 = 0x1000;
 const START: u32 = 0x2000;
@@ -54,6 +55,7 @@ impl M68kBus for Bus {
         Ok(match size {
             Size::Byte => self.mem[addr as usize] as u32,
             Size::Word => self.word(addr) as u32,
+            Size::Long => unreachable!("the 68000 has a 16-bit bus"),
         })
     }
 
@@ -71,6 +73,7 @@ impl M68kBus for Bus {
             Size::Byte => self.mem[addr as usize] = value as u8,
             Size::Word => self.mem[addr as usize..addr as usize + 2]
                 .copy_from_slice(&(value as u16).to_be_bytes()),
+            Size::Long => unreachable!("the 68000 has a 16-bit bus"),
         }
         Ok(())
     }

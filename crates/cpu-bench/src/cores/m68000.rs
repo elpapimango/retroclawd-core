@@ -1,9 +1,8 @@
-//! The two 68k cores, on one set of program bytes over 1 MiB: `rc-mc68000` (bus cycle exact) and `rc-m68k` as a 68000, as a
+//! The two 68k engines, on one set of program bytes over 1 MiB: `m68000` (bus cycle exact) and `Cpu` as a 68000, as a
 //! 68020 and as a 68020 with its timing on. Count (a long) at `$2000`, result (a word) at `$2008`.
 
 use crate::{Case, Probe, Subject};
-use m68k::{Model, Size};
-use mc68000::{BusFault, FunctionCode, IackResponse, M68kBus};
+use m68k::{BusFault, FunctionCode, IackResponse, Model};
 
 const START: u32 = 0x1000;
 const STACK: u32 = 0x8_0000;
@@ -39,40 +38,32 @@ impl Ram {
     }
 }
 
-impl M68kBus for Ram {
-    fn read(&mut self, addr: u32, size: mc68000::Size, _fc: FunctionCode) -> Result<u32, BusFault> {
+impl m68k::Bus for Ram {
+    fn read(&mut self, addr: u32, size: m68k::Size, _fc: FunctionCode) -> Result<u32, BusFault> {
         Ok(match size {
-            mc68000::Size::Byte => self.get(addr, 1),
-            mc68000::Size::Word => self.get(addr, 2),
+            m68k::Size::Byte => self.get(addr, 1),
+            m68k::Size::Word => self.get(addr, 2),
+            m68k::Size::Long => self.get(addr, 4),
         })
     }
 
     fn write(
         &mut self,
         addr: u32,
-        size: mc68000::Size,
+        size: m68k::Size,
         value: u32,
         _fc: FunctionCode,
     ) -> Result<(), BusFault> {
         match size {
-            mc68000::Size::Byte => self.put(addr, 1, value),
-            mc68000::Size::Word => self.put(addr, 2, value),
+            m68k::Size::Byte => self.put(addr, 1, value),
+            m68k::Size::Word => self.put(addr, 2, value),
+            m68k::Size::Long => self.put(addr, 4, value),
         }
         Ok(())
     }
 
     fn iack(&mut self, _level: u8) -> IackResponse {
         IackResponse::Autovector
-    }
-}
-
-impl m68k::Bus for Ram {
-    fn read(&mut self, addr: u32, size: Size, _fc: u8) -> u32 {
-        self.get(addr, size.bytes())
-    }
-
-    fn write(&mut self, addr: u32, size: Size, value: u32, _fc: u8) {
-        self.put(addr, size.bytes(), value);
     }
 }
 
@@ -178,7 +169,7 @@ fn probe(pc: u32, ram: &Ram) -> Probe {
 }
 
 struct Exact {
-    cpu: mc68000::Cpu,
+    cpu: m68k::m68000::Cpu,
     ram: Ram,
 }
 
@@ -217,7 +208,7 @@ impl Subject for Family {
 
 fn exact(program: &str) -> Box<dyn Subject> {
     let mut ram = Ram::new(&image(program));
-    let mut cpu = mc68000::Cpu::new();
+    let mut cpu = m68k::m68000::Cpu::new();
     cpu.reset(&mut ram);
     Box::new(Exact { cpu, ram })
 }

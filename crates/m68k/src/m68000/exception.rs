@@ -5,9 +5,9 @@
 //! and SR (group 0 also the access information, Figure 6-7), fetch the vector and refill the prefetch queue.
 //! What a group 0 frame holds and when its cycles happen are checked against SingleStepTests.
 
-use crate::bus::{FunctionCode, IackResponse, M68kBus};
-use crate::cpu::{Cpu, Fault, RunState, SR_MASK, SR_S, SR_T};
-use crate::opcodes::Sz;
+use crate::bus::{Bus, FunctionCode, IackResponse};
+use crate::m68000::cpu::{Cpu, Fault, RunState, SR_MASK, SR_S, SR_T};
+use crate::m68000::opcodes::Sz;
 
 pub(crate) const VECTOR_BUS_ERROR: u8 = 2;
 pub(crate) const VECTOR_ADDRESS_ERROR: u8 = 3;
@@ -70,7 +70,7 @@ impl Cpu {
     }
 
     /// Stacks `pc` and `sr` (group 1 and 2 frame, UM Figure 6-5), then continues at `vector`'s handler.
-    pub(crate) fn short_frame<B: M68kBus>(
+    pub(crate) fn short_frame<B: Bus>(
         &mut self,
         bus: &mut B,
         vector: u8,
@@ -93,7 +93,7 @@ impl Cpu {
     }
 
     /// Reads `vector` and refills the queue from the handler's address.
-    fn take_vector<B: M68kBus>(&mut self, bus: &mut B, vector: u8) -> Result<(), Fault> {
+    fn take_vector<B: Bus>(&mut self, bus: &mut B, vector: u8) -> Result<(), Fault> {
         let fc = FunctionCode::SUPERVISOR_DATA;
         let addr = vector as u32 * 4;
         let hi = self.bus_read(bus, addr, crate::bus::Size::Word, fc, false)?;
@@ -122,7 +122,7 @@ impl Cpu {
     }
 
     /// Processes the exception `raise` prepared.
-    pub(crate) fn instruction_exception<B: M68kBus>(&mut self, bus: &mut B, vector: u8) {
+    pub(crate) fn instruction_exception<B: Bus>(&mut self, bus: &mut B, vector: u8) {
         let pc = self.exception_pc;
         let sr = self.enter_exception();
         self.idle(self.exception_idle);
@@ -133,7 +133,7 @@ impl Cpu {
 
     /// A bus or address error (UM 6.3.9.1, 6.3.10): the 7-word frame of Figure 6-7. A second group 0 fault while
     /// processing one halts the CPU.
-    pub(crate) fn group0<B: M68kBus>(&mut self, bus: &mut B, fault: Fault) {
+    pub(crate) fn group0<B: Bus>(&mut self, bus: &mut B, fault: Fault) {
         if self.in_group0 {
             self.halt(fault);
             return;
@@ -193,7 +193,7 @@ impl Cpu {
     }
 
     /// Trace (UM 6.3.8): after an instruction that started with T set and completed.
-    pub(crate) fn trace<B: M68kBus>(&mut self, bus: &mut B) {
+    pub(crate) fn trace<B: Bus>(&mut self, bus: &mut B) {
         let sr = self.enter_exception();
         self.in_instruction = false;
         self.idle(4);
@@ -223,7 +223,7 @@ impl Cpu {
 
     /// Interrupt exception processing (UM 6.3.2): the stacked PC is the next instruction; the mask becomes the
     /// level; the vector comes from the acknowledge cycle. UM Table 8-14: 44 clocks with a 4-clock acknowledge.
-    pub(crate) fn interrupt<B: M68kBus>(&mut self, bus: &mut B, level: u8) {
+    pub(crate) fn interrupt<B: Bus>(&mut self, bus: &mut B, level: u8) {
         let sr = self.enter_exception();
         self.set_sr((self.sr() & !SR_MASK) | ((level as u16) << 8));
         self.run = RunState::Running;
@@ -244,7 +244,7 @@ impl Cpu {
     }
 
     /// STOP #imm (privileged): SR = imm, then wait for an interrupt (or a trace) (PRM 4: STOP).
-    pub(crate) fn op_stop<B: M68kBus>(&mut self, bus: &mut B) -> Result<(), Fault> {
+    pub(crate) fn op_stop<B: Bus>(&mut self, bus: &mut B) -> Result<(), Fault> {
         self.require_supervisor()?;
         let imm = self.prefetch()[1];
         self.set_sr(imm);

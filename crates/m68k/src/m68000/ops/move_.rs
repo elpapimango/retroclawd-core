@@ -1,9 +1,9 @@
 //! Data movement: MOVE, MOVEA, MOVEQ, LEA, PEA, CLR, TST, EXG, SWAP, EXT (PRM chapter 4).
 
-use crate::bus::M68kBus;
-use crate::cpu::{Cpu, Fault};
-use crate::ea::{Loc, sext8, sext16};
-use crate::opcodes::Sz;
+use crate::bus::Bus;
+use crate::m68000::cpu::{Cpu, Fault};
+use crate::m68000::ea::{Loc, sext8, sext16};
+use crate::m68000::opcodes::Sz;
 
 /// The source field (bits 5-0) of an opcode.
 pub(crate) fn src_field(op: u16) -> (u16, u16) {
@@ -16,12 +16,7 @@ fn indexed(mode: u16, reg: u16) -> bool {
 }
 
 impl Cpu {
-    pub(crate) fn op_move<B: M68kBus>(
-        &mut self,
-        bus: &mut B,
-        op: u16,
-        sz: Sz,
-    ) -> Result<(), Fault> {
+    pub(crate) fn op_move<B: Bus>(&mut self, bus: &mut B, op: u16, sz: Sz) -> Result<(), Fault> {
         let (m, r) = src_field(op);
         let src = self.ea(bus, m, r, sz, false)?;
         let v = self.read_loc(bus, src, sz)?;
@@ -79,12 +74,7 @@ impl Cpu {
         }
     }
 
-    pub(crate) fn op_movea<B: M68kBus>(
-        &mut self,
-        bus: &mut B,
-        op: u16,
-        sz: Sz,
-    ) -> Result<(), Fault> {
+    pub(crate) fn op_movea<B: Bus>(&mut self, bus: &mut B, op: u16, sz: Sz) -> Result<(), Fault> {
         let (m, r) = src_field(op);
         let src = self.ea(bus, m, r, sz, false)?;
         let v = self.read_loc(bus, src, sz)?;
@@ -93,7 +83,7 @@ impl Cpu {
         self.prefetch_next(bus)
     }
 
-    pub(crate) fn op_moveq<B: M68kBus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
+    pub(crate) fn op_moveq<B: Bus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
         let v = sext8(op as u32);
         self.d[((op >> 9) & 7) as usize] = v;
         self.set_logic_flags(v, Sz::L);
@@ -101,7 +91,7 @@ impl Cpu {
     }
 
     /// The control address LEA and PEA compute; the indexed modes take 2 clocks more here than for an operand.
-    fn control_address<B: M68kBus>(&mut self, bus: &mut B, op: u16) -> Result<u32, Fault> {
+    fn control_address<B: Bus>(&mut self, bus: &mut B, op: u16) -> Result<u32, Fault> {
         let (m, r) = src_field(op);
         let Loc::Mem(a) = self.ea(bus, m, r, Sz::L, false)? else {
             unreachable!("decode only accepts control modes")
@@ -112,13 +102,13 @@ impl Cpu {
         Ok(a)
     }
 
-    pub(crate) fn op_lea<B: M68kBus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
+    pub(crate) fn op_lea<B: Bus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
         let a = self.control_address(bus, op)?;
         self.set_an(((op >> 9) & 7) as usize, a);
         self.prefetch_next(bus)
     }
 
-    pub(crate) fn op_pea<B: M68kBus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
+    pub(crate) fn op_pea<B: Bus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
         let a = self.control_address(bus, op)?;
         // The absolute modes push before the final fetch; the others after it (SingleStepTests).
         if (op >> 3) & 7 == 7 && op & 7 <= 1 {
@@ -129,14 +119,14 @@ impl Cpu {
         self.push_long(bus, a)
     }
 
-    pub(crate) fn push_long<B: M68kBus>(&mut self, bus: &mut B, v: u32) -> Result<(), Fault> {
+    pub(crate) fn push_long<B: Bus>(&mut self, bus: &mut B, v: u32) -> Result<(), Fault> {
         let sp = self.a7().wrapping_sub(4);
         self.set_a7(sp);
         self.write_mem(bus, sp, Sz::L, v)
     }
 
     /// CLR reads its memory operand before writing zero (UM Table 8-9 counts the read).
-    pub(crate) fn op_clr<B: M68kBus>(&mut self, bus: &mut B, op: u16, sz: Sz) -> Result<(), Fault> {
+    pub(crate) fn op_clr<B: Bus>(&mut self, bus: &mut B, op: u16, sz: Sz) -> Result<(), Fault> {
         let (m, r) = src_field(op);
         let dst = self.ea(bus, m, r, sz, false)?;
         if let Loc::Mem(_) = dst {
@@ -150,7 +140,7 @@ impl Cpu {
         self.prefetch_then_idle(bus, if sz == Sz::L { 2 } else { 0 })
     }
 
-    pub(crate) fn op_tst<B: M68kBus>(&mut self, bus: &mut B, op: u16, sz: Sz) -> Result<(), Fault> {
+    pub(crate) fn op_tst<B: Bus>(&mut self, bus: &mut B, op: u16, sz: Sz) -> Result<(), Fault> {
         let (m, r) = src_field(op);
         let src = self.ea(bus, m, r, sz, false)?;
         let v = self.read_loc(bus, src, sz)?;
@@ -159,7 +149,7 @@ impl Cpu {
     }
 
     /// EXG: opmode 01000 two data registers, 01001 two address registers, 10001 Dx and Ay.
-    pub(crate) fn op_exg<B: M68kBus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
+    pub(crate) fn op_exg<B: Bus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
         let x = ((op >> 9) & 7) as usize;
         let y = (op & 7) as usize;
         match (op >> 3) & 0x1F {
@@ -178,7 +168,7 @@ impl Cpu {
         self.prefetch_then_idle(bus, 2)
     }
 
-    pub(crate) fn op_swap<B: M68kBus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
+    pub(crate) fn op_swap<B: Bus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
         let r = (op & 7) as usize;
         self.d[r] = self.d[r].rotate_left(16);
         self.set_logic_flags(self.d[r], Sz::L);
@@ -186,7 +176,7 @@ impl Cpu {
     }
 
     /// EXT.W extends the low byte into the low word, EXT.L the low word into the long.
-    pub(crate) fn op_ext<B: M68kBus>(&mut self, bus: &mut B, op: u16, sz: Sz) -> Result<(), Fault> {
+    pub(crate) fn op_ext<B: Bus>(&mut self, bus: &mut B, op: u16, sz: Sz) -> Result<(), Fault> {
         let r = (op & 7) as usize;
         if sz == Sz::W {
             let v = sext8(self.d[r]) & 0xFFFF;

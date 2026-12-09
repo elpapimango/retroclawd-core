@@ -1,7 +1,8 @@
 //! The 68020's timing, switched on by `Cpu::timing`: what each access costs comes from the machine (`Bus::access_clocks`).
 //! It is an approximation (no prefetch queue, no overlap between instructions), not cycle exactness.
 
-use crate::cpu::{Bus, Cpu, Model, Size};
+use crate::bus::{Bus, Size};
+use crate::cpu::{Cpu, Model};
 use serde::{Deserialize, Serialize};
 
 /// The 68020's instruction cache, for timing only: 64 entries of one longword, indexed by A7-A2, tagged with A31-A8 and the
@@ -91,7 +92,7 @@ impl Cpu {
         if self.cacr & 1 != 0 && self.icache.hit(long, tag) {
             return;
         }
-        let n = bus.access_clocks(long, Size::L, false, self.clocks);
+        let n = bus.access_clocks(long, Size::Long, false, self.clocks);
         self.clocks += n;
         self.fetch_clocks += n;
         if self.cacr & 3 == 1 {
@@ -122,7 +123,7 @@ impl Cpu {
             let target = self.pc & self.address_mask & !3;
             for i in 0..REFILL_LONGS {
                 let a = target.wrapping_add(4 * i) & self.address_mask;
-                self.clocks += bus.access_clocks(a, Size::L, false, self.clocks);
+                self.clocks += bus.access_clocks(a, Size::Long, false, self.clocks);
             }
             self.icache.held = None;
         }

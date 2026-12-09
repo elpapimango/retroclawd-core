@@ -1,10 +1,10 @@
 //! Binary-coded decimal ABCD, SBCD, NBCD; and the instructions that trap: CHK, TRAP, TRAPV (PRM chapter 4).
 //! The BCD flags N and V, undefined in PRM, follow the hardware as SingleStepTests records it.
 
-use crate::bus::M68kBus;
-use crate::cpu::{Cpu, Fault};
-use crate::opcodes::Sz;
-use crate::ops::move_::src_field;
+use crate::bus::Bus;
+use crate::m68000::cpu::{Cpu, Fault};
+use crate::m68000::opcodes::Sz;
+use crate::m68000::ops::move_::src_field;
 
 pub(crate) const VECTOR_CHK: u8 = 6;
 pub(crate) const VECTOR_TRAPV: u8 = 7;
@@ -61,12 +61,7 @@ impl Cpu {
     }
 
     /// ABCD/SBCD `Dy,Dx` or `-(Ay),-(Ax)`.
-    pub(crate) fn op_bcd<B: M68kBus>(
-        &mut self,
-        bus: &mut B,
-        op: u16,
-        add: bool,
-    ) -> Result<(), Fault> {
+    pub(crate) fn op_bcd<B: Bus>(&mut self, bus: &mut B, op: u16, add: bool) -> Result<(), Fault> {
         let rx = ((op >> 9) & 7) as usize;
         let ry = (op & 7) as usize;
         if op & 8 == 0 {
@@ -94,7 +89,7 @@ impl Cpu {
         }
     }
 
-    pub(crate) fn op_nbcd<B: M68kBus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
+    pub(crate) fn op_nbcd<B: Bus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
         let (m, r) = src_field(op);
         let dst = self.ea(bus, m, r, Sz::B, false)?;
         let d = self.read_loc(bus, dst, Sz::B)?;
@@ -104,7 +99,7 @@ impl Cpu {
     }
 
     /// CHK <ea>,Dn: traps (vector 6) when Dn.W < 0 (N set) or Dn.W > <ea> (N cleared).
-    pub(crate) fn op_chk<B: M68kBus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
+    pub(crate) fn op_chk<B: Bus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
         let (m, r) = src_field(op);
         let src = self.ea(bus, m, r, Sz::W, false)?;
         let bound = self.read_loc(bus, src, Sz::W)? as u16 as i16;
@@ -128,7 +123,7 @@ impl Cpu {
         Err(self.raise(VECTOR_TRAP0 + (op & 0xF) as u8, self.pc.wrapping_add(2), 4))
     }
 
-    pub(crate) fn op_trapv<B: M68kBus>(&mut self, bus: &mut B) -> Result<(), Fault> {
+    pub(crate) fn op_trapv<B: Bus>(&mut self, bus: &mut B) -> Result<(), Fault> {
         self.prefetch_next(bus)?;
         if self.sr() & 0x02 != 0 {
             return Err(self.raise(VECTOR_TRAPV, self.pc, 0));

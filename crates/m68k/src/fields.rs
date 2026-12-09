@@ -1,6 +1,7 @@
 //! Arithmetic helpers: flags of addition, subtraction, shifts and condition codes.
 
-use crate::cpu::{C, Cpu, N, Size, V, X, Z};
+use crate::bus::Size;
+use crate::cpu::{C, Cpu, N, V, X, Z};
 
 impl Cpu {
     pub(crate) fn set_nz(&mut self, v: u32, size: Size) {

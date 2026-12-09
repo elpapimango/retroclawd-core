@@ -1,5 +1,5 @@
 //! One-instruction disassembler for the 68000, 68010, 68020 and 68030 integer instruction sets, in the same Motorola
-//! syntax as `mc68000::disassemble` (lower case, `$` hex, PC-relative operands as absolute targets, MOVEM lists as
+//! syntax as `m68000::disassemble` (lower case, `$` hex, PC-relative operands as absolute targets, MOVEM lists as
 //! `d0-d7/a0-a6`). Beyond the 68000 it knows MOVEC, MOVES, RTD, BKPT, EXTB, LINK.L, TRAPcc, CAS/CAS2, CMP2/CHK2,
 //! PACK/UNPK, the long multiply and divide, the bit-field group, 32-bit branch displacements and the full-format
 //! indexed addressing modes (`([bd,an,xn.w*4],od)`). A word that is no instruction for the model, or whose extension
@@ -215,6 +215,9 @@ fn reglist(mask: u32, reversed: bool) -> String {
 
 /// Disassembles the instruction at the start of `bytes`, located at `pc`, for `model`: its text and length in bytes.
 pub fn disassemble(bytes: &[u8], pc: u32, model: Model) -> (String, usize) {
+    if matches!(model, Model::M68000 | Model::M68008) {
+        return crate::m68000::disassemble::disassemble(bytes, pc);
+    }
     let mut r = Rd {
         b: bytes,
         pos: 0,
@@ -1195,11 +1198,11 @@ mod tests {
         for op in 0..=0xFFFFu16 {
             let words = [op, exts[0], exts[1], exts[2]];
             let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_be_bytes()).collect();
-            let (want, wl) = mc68000::disassemble::disassemble(&bytes, 0x1000);
+            let (want, wl) = crate::m68000::disassemble::disassemble(&bytes, 0x1000);
             if want.starts_with("dc.") {
                 continue;
             }
-            let (got, gl) = disassemble(&bytes, 0x1000, Model::M68000);
+            let (got, gl) = disassemble(&bytes, 0x1000, Model::M68010);
             assert_eq!((got.as_str(), gl), (want.as_str(), wl), "opcode {op:04x}");
             checked += 1;
         }
@@ -1311,7 +1314,7 @@ mod tests {
             ("move.l ([$10,a0,d1.w*4],$20),d0".into(), 8)
         );
         assert_eq!(
-            dis(&[0x2030, 0x1522, 0x0010, 0x0020], Model::M68000).0,
+            dis(&[0x2030, 0x1522, 0x0010, 0x0020], Model::M68010).0,
             "dc.w $2030"
         );
         assert_eq!(dis(&[0xE9D0, 0x0108], m), ("bfextu (a0){4:8},d0".into(), 4));

@@ -1,13 +1,13 @@
 //! One-instruction disassembler in Motorola syntax, driven by the same pattern table as the decoder
-//! (`crate::opcodes::OPCODES`), so it accepts exactly the words the core executes.
+//! (`crate::m68000::opcodes::OPCODES`), so it accepts exactly the words the core executes.
 //!
 //! Syntax (lower case, hex as `$`): `move.w $10(a0),-(a1)`, `lea $fc0030,a0`, `$1234.w` for absolute short,
 //! `$40(a0,d1.w)` for indexed, PC-relative operands as their absolute target (`$fc0040(pc)`), branch targets as
 //! absolute addresses, MOVEM lists as `d0-d7/a0-a6`. A word that is no instruction, or whose extension words are
 //! missing, comes back as `dc.w` (`dc.b` for a lone byte).
 
-use crate::ea::{sext8, sext16};
-use crate::opcodes::{Alu, Logic, Op, Shift, Sz, find};
+use crate::m68000::ea::{sext8, sext16};
+use crate::m68000::opcodes::{Alu, Logic, Op, Shift, Sz, find};
 
 const CONDITIONS: [&str; 16] = [
     "t", "f", "hi", "ls", "cc", "cs", "ne", "eq", "vc", "vs", "pl", "mi", "ge", "lt", "gt", "le",

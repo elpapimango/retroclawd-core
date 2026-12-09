@@ -3,11 +3,11 @@
 //! A branch or jump displacement that is already in the prefetch queue is used from there without a new bus
 //! cycle; the target is then fetched into an empty queue (two reads). Clock counts: UM Tables 8-9 and 8-10.
 
-use crate::bus::{M68kBus, Size};
-use crate::cpu::{Cpu, Fault};
-use crate::ea::{Loc, sext8, sext16};
-use crate::opcodes::Sz;
-use crate::ops::move_::src_field;
+use crate::bus::{Bus, Size};
+use crate::m68000::cpu::{Cpu, Fault};
+use crate::m68000::ea::{Loc, sext8, sext16};
+use crate::m68000::opcodes::Sz;
+use crate::m68000::ops::move_::src_field;
 
 impl Cpu {
     /// Condition `cc` (PRM Table 3-19) against the current flags.
@@ -49,14 +49,14 @@ impl Cpu {
     }
 
     /// Continues at `target` with an empty prefetch queue.
-    pub(crate) fn jump_to<B: M68kBus>(&mut self, bus: &mut B, target: u32) -> Result<(), Fault> {
+    pub(crate) fn jump_to<B: Bus>(&mut self, bus: &mut B, target: u32) -> Result<(), Fault> {
         self.check_target(target)?;
         self.pc = target;
         self.fill_prefetch(bus)
     }
 
     /// Bcc and BRA; condition 1 (false) is BSR.
-    pub(crate) fn op_bcc<B: M68kBus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
+    pub(crate) fn op_bcc<B: Bus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
         let cc = (op >> 8) & 0xF;
         let byte = op & 0xFF != 0;
         let disp = if byte {
@@ -83,7 +83,7 @@ impl Cpu {
     }
 
     /// DBcc Dn,disp: unless the condition holds, Dn.W is decremented and the branch taken until it reaches -1.
-    pub(crate) fn op_dbcc<B: M68kBus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
+    pub(crate) fn op_dbcc<B: Bus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
         let target = self
             .pc
             .wrapping_add(2)
@@ -108,7 +108,7 @@ impl Cpu {
     }
 
     /// Scc: $FF when the condition holds, else $00; a memory operand is read first.
-    pub(crate) fn op_scc<B: M68kBus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
+    pub(crate) fn op_scc<B: Bus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
         let (m, r) = src_field(op);
         let dst = self.ea(bus, m, r, Sz::B, false)?;
         let set = self.condition((op >> 8) & 0xF);
@@ -123,7 +123,7 @@ impl Cpu {
 
     /// The target of JMP/JSR: the first extension word comes from the queue without a bus cycle. Returns the
     /// target and the address of the next instruction.
-    fn jump_target<B: M68kBus>(&mut self, bus: &mut B, op: u16) -> Result<(u32, u32), Fault> {
+    fn jump_target<B: Bus>(&mut self, bus: &mut B, op: u16) -> Result<(u32, u32), Fault> {
         let (m, r) = src_field(op);
         let ext = self.prefetch()[1] as u32;
         let next = self.pc.wrapping_add(2);
@@ -175,12 +175,12 @@ impl Cpu {
         base.wrapping_add(x).wrapping_add(sext8(ext))
     }
 
-    pub(crate) fn op_jmp<B: M68kBus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
+    pub(crate) fn op_jmp<B: Bus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
         let (target, _) = self.jump_target(bus, op)?;
         self.jump_to(bus, target)
     }
 
-    pub(crate) fn op_jsr<B: M68kBus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
+    pub(crate) fn op_jsr<B: Bus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
         let (target, ret) = self.jump_target(bus, op)?;
         self.check_target(target)?;
         // The first word of the target is fetched before the return address is stacked (SingleStepTests).
@@ -192,21 +192,21 @@ impl Cpu {
         Ok(())
     }
 
-    pub(crate) fn pop_long<B: M68kBus>(&mut self, bus: &mut B) -> Result<u32, Fault> {
+    pub(crate) fn pop_long<B: Bus>(&mut self, bus: &mut B) -> Result<u32, Fault> {
         let sp = self.a7();
         let v = self.read_mem(bus, sp, Sz::L)?;
         self.set_a7(sp.wrapping_add(4));
         Ok(v)
     }
 
-    pub(crate) fn op_rts<B: M68kBus>(&mut self, bus: &mut B) -> Result<(), Fault> {
+    pub(crate) fn op_rts<B: Bus>(&mut self, bus: &mut B) -> Result<(), Fault> {
         let target = self.pop_long(bus)?;
         self.jump_to(bus, target)
     }
 
     /// The status word and the PC from the stack, in the order the chip reads them: the PC's high word, the status
     /// word, the PC's low word (SingleStepTests).
-    fn pop_status_and_pc<B: M68kBus>(&mut self, bus: &mut B) -> Result<(u16, u32), Fault> {
+    fn pop_status_and_pc<B: Bus>(&mut self, bus: &mut B) -> Result<(u16, u32), Fault> {
         let sp = self.a7();
         let hi = self.read_mem(bus, sp.wrapping_add(2), Sz::W)?;
         let status = self.read_mem(bus, sp, Sz::W)? as u16;
@@ -216,21 +216,21 @@ impl Cpu {
     }
 
     /// RTR: the condition codes, then the PC, from the stack.
-    pub(crate) fn op_rtr<B: M68kBus>(&mut self, bus: &mut B) -> Result<(), Fault> {
+    pub(crate) fn op_rtr<B: Bus>(&mut self, bus: &mut B) -> Result<(), Fault> {
         let (ccr, target) = self.pop_status_and_pc(bus)?;
         self.set_sr((self.sr() & 0xFF00) | (ccr & 0x1F));
         self.jump_to(bus, target)
     }
 
     /// RTE: SR and PC from the supervisor stack, then SR takes effect (and may switch to the user stack).
-    pub(crate) fn op_rte<B: M68kBus>(&mut self, bus: &mut B) -> Result<(), Fault> {
+    pub(crate) fn op_rte<B: Bus>(&mut self, bus: &mut B) -> Result<(), Fault> {
         let (sr, target) = self.pop_status_and_pc(bus)?;
         self.set_sr(sr);
         self.jump_to(bus, target)
     }
 
     /// LINK An,#d16: push An, An = SP, SP += d16.
-    pub(crate) fn op_link<B: M68kBus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
+    pub(crate) fn op_link<B: Bus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
         let r = (op & 7) as usize;
         let d = sext16(self.extension(bus)? as u32);
         let value = self.an(r);
@@ -243,7 +243,7 @@ impl Cpu {
     }
 
     /// UNLK An: SP = An, then An is popped.
-    pub(crate) fn op_unlk<B: M68kBus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
+    pub(crate) fn op_unlk<B: Bus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
         let r = (op & 7) as usize;
         let sp = self.an(r);
         let v = self.read_mem(bus, sp, Sz::L)?;

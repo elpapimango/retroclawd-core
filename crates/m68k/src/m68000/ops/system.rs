@@ -2,11 +2,11 @@
 //! RESET; and the multi-register moves MOVEM and MOVEP (PRM chapters 4 and 6). Privileged instructions in user
 //! mode raise a privilege violation (vector 8).
 
-use crate::bus::{M68kBus, Size};
-use crate::cpu::{Cpu, Fault, SR_S};
-use crate::ea::{Loc, sext16};
-use crate::opcodes::{Logic, Sz};
-use crate::ops::move_::src_field;
+use crate::bus::{Bus, Size};
+use crate::m68000::cpu::{Cpu, Fault, SR_S};
+use crate::m68000::ea::{Loc, sext16};
+use crate::m68000::opcodes::{Logic, Sz};
+use crate::m68000::ops::move_::src_field;
 
 pub(crate) const VECTOR_PRIVILEGE: u8 = 8;
 
@@ -20,13 +20,13 @@ impl Cpu {
     }
 
     /// Ends an instruction that changed SR or CCR: the queue is refetched from the next instruction.
-    fn refetch_after_sr<B: M68kBus>(&mut self, bus: &mut B) -> Result<(), Fault> {
+    fn refetch_after_sr<B: Bus>(&mut self, bus: &mut B) -> Result<(), Fault> {
         self.pc = self.pc.wrapping_add(2);
         self.fill_prefetch(bus)
     }
 
     /// ANDI/ORI/EORI #imm to CCR (`to_sr` false) or SR (privileged). UM Table 8-12: 20 clocks.
-    pub(crate) fn op_logic_sr<B: M68kBus>(
+    pub(crate) fn op_logic_sr<B: Bus>(
         &mut self,
         bus: &mut B,
         logic: Logic,
@@ -49,7 +49,7 @@ impl Cpu {
     }
 
     /// MOVE <ea>,CCR (word source, low byte used) and MOVE <ea>,SR (privileged).
-    pub(crate) fn op_move_to_sr<B: M68kBus>(
+    pub(crate) fn op_move_to_sr<B: Bus>(
         &mut self,
         bus: &mut B,
         op: u16,
@@ -71,11 +71,7 @@ impl Cpu {
     }
 
     /// MOVE SR,<ea>: not privileged on the 68000; a memory destination is read first.
-    pub(crate) fn op_move_from_sr<B: M68kBus>(
-        &mut self,
-        bus: &mut B,
-        op: u16,
-    ) -> Result<(), Fault> {
+    pub(crate) fn op_move_from_sr<B: Bus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
         let (m, r) = src_field(op);
         let dst = self.ea(bus, m, r, Sz::W, false)?;
         let mut extra = 2;
@@ -89,7 +85,7 @@ impl Cpu {
     }
 
     /// MOVE An,USP (`0x4E60`) and MOVE USP,An (`0x4E68`); privileged.
-    pub(crate) fn op_move_usp<B: M68kBus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
+    pub(crate) fn op_move_usp<B: Bus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
         self.require_supervisor()?;
         let r = (op & 7) as usize;
         if op & 8 == 0 {
@@ -102,7 +98,7 @@ impl Cpu {
     }
 
     /// RESET: asserts the RESET line for 124 clocks (UM 6.3.1; Table 8-12: 132 clocks in all).
-    pub(crate) fn op_reset<B: M68kBus>(&mut self, bus: &mut B) -> Result<(), Fault> {
+    pub(crate) fn op_reset<B: Bus>(&mut self, bus: &mut B) -> Result<(), Fault> {
         self.require_supervisor()?;
         self.idle(128);
         bus.reset_devices();
@@ -111,7 +107,7 @@ impl Cpu {
 
     /// MOVEM registers to memory. With `-(An)` the mask is reversed (bit 0 = A7) and registers are stored from A7
     /// down; An itself is stored with its value before the instruction.
-    pub(crate) fn op_movem_to_mem<B: M68kBus>(
+    pub(crate) fn op_movem_to_mem<B: Bus>(
         &mut self,
         bus: &mut B,
         op: u16,
@@ -165,7 +161,7 @@ impl Cpu {
 
     /// MOVEM memory to registers; words are sign-extended to 32 bits, also into data registers. The 68000 reads one
     /// word more than it uses (UM Table 8-10: 12 + 4n / 12 + 8n clocks).
-    pub(crate) fn op_movem_to_reg<B: M68kBus>(
+    pub(crate) fn op_movem_to_reg<B: Bus>(
         &mut self,
         bus: &mut B,
         op: u16,
@@ -209,7 +205,7 @@ impl Cpu {
 
     /// MOVEP: bytes at d16(An), +2, +4, +6 (high byte first). Opmode 100/101 memory to Dn (word/long), 110/111
     /// Dn to memory.
-    pub(crate) fn op_movep<B: M68kBus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
+    pub(crate) fn op_movep<B: Bus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
         let d = sext16(self.extension(bus)? as u32);
         let mut addr = self.an((op & 7) as usize).wrapping_add(d);
         let dn = ((op >> 9) & 7) as usize;

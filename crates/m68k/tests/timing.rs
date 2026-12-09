@@ -28,27 +28,41 @@ impl Ram {
 }
 
 impl Bus for Ram {
-    fn read(&mut self, addr: u32, size: Size, _fc: u8) -> u32 {
-        let n = match size {
-            Size::B => 1,
-            Size::W => 2,
-            Size::L => 4,
-        };
-        (0..n).fold(0u32, |v, i| {
-            v << 8 | u32::from(self.bytes[(addr.wrapping_add(i) & 0xFFFF) as usize])
+    fn read(
+        &mut self,
+        addr: u32,
+        size: Size,
+        _fc: m68k::FunctionCode,
+    ) -> Result<u32, m68k::BusFault> {
+        Ok({
+            let n = match size {
+                Size::Byte => 1,
+                Size::Word => 2,
+                Size::Long => 4,
+            };
+            (0..n).fold(0u32, |v, i| {
+                v << 8 | u32::from(self.bytes[(addr.wrapping_add(i) & 0xFFFF) as usize])
+            })
         })
     }
 
-    fn write(&mut self, addr: u32, size: Size, value: u32, _fc: u8) {
+    fn write(
+        &mut self,
+        addr: u32,
+        size: Size,
+        value: u32,
+        _fc: m68k::FunctionCode,
+    ) -> Result<(), m68k::BusFault> {
         let n = match size {
-            Size::B => 1,
-            Size::W => 2,
-            Size::L => 4,
+            Size::Byte => 1,
+            Size::Word => 2,
+            Size::Long => 4,
         };
         for i in 0..n {
             self.bytes[(addr.wrapping_add(i) & 0xFFFF) as usize] =
                 (value >> (8 * (n - 1 - i))) as u8;
         }
+        Ok(())
     }
 
     fn access_clocks(&mut self, addr: u32, size: Size, write: bool, elapsed: u32) -> u32 {
@@ -84,7 +98,7 @@ fn timing_on_charges_the_bus() {
     let mut c = cpu(Model::M68020, 0x100, true);
     assert_eq!(c.step(&mut ram), 6);
     assert_eq!(ram.calls.len(), 2);
-    assert_eq!(ram.calls[1], (0x4000, Size::L, false, 3));
+    assert_eq!(ram.calls[1], (0x4000, Size::Long, false, 3));
 }
 
 #[test]
@@ -131,7 +145,7 @@ fn a_cached_loop_costs_no_fetches() {
     c.cacr = 1;
     c.d[0] = 10;
     assert_eq!(calls_at(&mut c, &mut ram, 0x100), 1);
-    assert_eq!(ram.calls[0], (0x100, Size::L, false, 0));
+    assert_eq!(ram.calls[0], (0x100, Size::Long, false, 0));
     assert_eq!(calls_at(&mut c, &mut ram, 0x100), 0);
     assert_eq!(calls_at(&mut c, &mut ram, 0x100), 0);
 }

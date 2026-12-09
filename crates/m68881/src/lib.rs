@@ -301,7 +301,7 @@ impl Fpu {
                 cpu.d[r as usize] = (cpu.d[r as usize] & !0xFF) | byte;
             }
             CpOperand::An(_) => return Err(Fail::Line),
-            CpOperand::Mem(a) => cpu.cp_write(bus, a, Size::B, byte)?,
+            CpOperand::Mem(a) => cpu.cp_write(bus, a, Size::Byte, byte)?,
         }
         Ok(())
     }
@@ -363,7 +363,7 @@ impl Fpu {
             CpOperand::Mem(a) => (a, None),
         };
         let long = |cpu: &mut Cpu, bus: &mut B, off: u32| -> R<u32> {
-            Ok(cpu.cp_read(bus, addr.wrapping_add(off), Size::L)?)
+            Ok(cpu.cp_read(bus, addr.wrapping_add(off), Size::Long)?)
         };
         Ok(match fmt {
             0 => {
@@ -391,7 +391,7 @@ impl Fpu {
             4 => {
                 let v = match dn {
                     Some(v) => v & 0xFFFF,
-                    None => cpu.cp_read(bus, addr, Size::W)?,
+                    None => cpu.cp_read(bus, addr, Size::Word)?,
                 };
                 Ext::from_i64(v as u16 as i16 as i64)
             }
@@ -406,7 +406,7 @@ impl Fpu {
             _ => {
                 let v = match dn {
                     Some(v) => v & 0xFF,
-                    None => cpu.cp_read(bus, addr, Size::B)?,
+                    None => cpu.cp_read(bus, addr, Size::Byte)?,
                 };
                 Ext::from_i64(v as u8 as i8 as i64)
             }
@@ -440,9 +440,9 @@ impl Fpu {
                 };
                 let v = src.to_int(bits, m, &mut st) as u32;
                 let size = match fmt {
-                    0 => Size::L,
-                    4 => Size::W,
-                    _ => Size::B,
+                    0 => Size::Long,
+                    4 => Size::Word,
+                    _ => Size::Byte,
                 };
                 match dn {
                     Some(r) => {
@@ -457,7 +457,7 @@ impl Fpu {
                 let v = src.to_ieee(23, 8, m, &mut st) as u32;
                 match dn {
                     Some(r) => cpu.d[r as usize] = v,
-                    None => cpu.cp_write(bus, addr, Size::L, v)?,
+                    None => cpu.cp_write(bus, addr, Size::Long, v)?,
                 }
             }
             5 => {
@@ -465,8 +465,8 @@ impl Fpu {
                     return Err(Fail::Line);
                 }
                 let v = src.to_ieee(52, 11, m, &mut st);
-                cpu.cp_write(bus, addr, Size::L, (v >> 32) as u32)?;
-                cpu.cp_write(bus, addr.wrapping_add(4), Size::L, v as u32)?;
+                cpu.cp_write(bus, addr, Size::Long, (v >> 32) as u32)?;
+                cpu.cp_write(bus, addr.wrapping_add(4), Size::Long, v as u32)?;
             }
             2 | 3 | 7 => {
                 if dn.is_some() {
@@ -485,7 +485,7 @@ impl Fpu {
                     to_packed(src, k, &mut st)
                 };
                 for (i, v) in w.iter().enumerate() {
-                    cpu.cp_write(bus, addr.wrapping_add(4 * i as u32), Size::L, *v)?;
+                    cpu.cp_write(bus, addr.wrapping_add(4 * i as u32), Size::Long, *v)?;
                 }
             }
             _ => return Err(Fail::Line),
@@ -527,7 +527,7 @@ impl Fpu {
                 let v = match op {
                     CpOperand::Dn(r) => cpu.d[r as usize],
                     CpOperand::An(r) => cpu.a[r as usize],
-                    CpOperand::Mem(a) => cpu.cp_read(bus, a.wrapping_add(off), Size::L)?,
+                    CpOperand::Mem(a) => cpu.cp_read(bus, a.wrapping_add(off), Size::Long)?,
                 };
                 match which {
                     0 => self.fpcr = v & 0xFFFF,
@@ -543,7 +543,7 @@ impl Fpu {
                 match op {
                     CpOperand::Dn(r) => cpu.d[r as usize] = v,
                     CpOperand::An(r) => cpu.a[r as usize] = v,
-                    CpOperand::Mem(a) => cpu.cp_write(bus, a.wrapping_add(off), Size::L, v)?,
+                    CpOperand::Mem(a) => cpu.cp_write(bus, a.wrapping_add(off), Size::Long, v)?,
                 }
             }
             off += 4;
@@ -582,14 +582,14 @@ impl Fpu {
             let a = base.wrapping_add(12 * i as u32);
             if to_reg {
                 let w = [
-                    cpu.cp_read(bus, a, Size::L)?,
-                    cpu.cp_read(bus, a.wrapping_add(4), Size::L)?,
-                    cpu.cp_read(bus, a.wrapping_add(8), Size::L)?,
+                    cpu.cp_read(bus, a, Size::Long)?,
+                    cpu.cp_read(bus, a.wrapping_add(4), Size::Long)?,
+                    cpu.cp_read(bus, a.wrapping_add(8), Size::Long)?,
                 ];
                 self.fp[*r] = Ext::from_words(w);
             } else {
                 for (j, v) in self.fp[*r].to_words().iter().enumerate() {
-                    cpu.cp_write(bus, a.wrapping_add(4 * j as u32), Size::L, *v)?;
+                    cpu.cp_write(bus, a.wrapping_add(4 * j as u32), Size::Long, *v)?;
                 }
             }
         }
@@ -613,11 +613,11 @@ impl Fpu {
             return Err(Fail::Line);
         };
         if !self.used {
-            cpu.cp_write(bus, a, Size::L, 0)?;
+            cpu.cp_write(bus, a, Size::Long, 0)?;
         } else {
-            cpu.cp_write(bus, a, Size::L, version << 24 | size << 16)?;
+            cpu.cp_write(bus, a, Size::Long, version << 24 | size << 16)?;
             for i in 1..(total / 4) {
-                cpu.cp_write(bus, a.wrapping_add(4 * i), Size::L, 0)?;
+                cpu.cp_write(bus, a.wrapping_add(4 * i), Size::Long, 0)?;
             }
         }
         Ok(())
@@ -633,7 +633,7 @@ impl Fpu {
         let CpOperand::Mem(a) = op else {
             return Err(Fail::Line);
         };
-        let head = cpu.cp_read(bus, a, Size::L)?;
+        let head = cpu.cp_read(bus, a, Size::Long)?;
         if head >> 24 == 0 {
             // null frame: reset
             let variant = self.variant;

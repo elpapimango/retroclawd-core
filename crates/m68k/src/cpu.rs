@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::bus::{Bus, BusFault, FunctionCode, IackResponse, Size};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Model {
     M68000,
@@ -26,99 +28,6 @@ impl Model {
         self >= Model::M68030
     }
 }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Size {
-    B,
-    W,
-    L,
-}
-
-impl Size {
-    pub fn bytes(self) -> u32 {
-        match self {
-            Size::B => 1,
-            Size::W => 2,
-            Size::L => 4,
-        }
-    }
-    pub fn mask(self) -> u32 {
-        match self {
-            Size::B => 0xFF,
-            Size::W => 0xFFFF,
-            Size::L => 0xFFFF_FFFF,
-        }
-    }
-    pub fn msb(self) -> u32 {
-        match self {
-            Size::B => 0x80,
-            Size::W => 0x8000,
-            Size::L => 0x8000_0000,
-        }
-    }
-}
-
-/// How an interrupt acknowledge cycle ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Iack {
-    Vector(u8),
-    Autovector,
-    Spurious,
-}
-
-/// What a coprocessor did with a line F instruction.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CoprocessorResult {
-    /// The instruction was executed (it consumed its own extension words through `Cpu::fetch16`).
-    Done,
-    /// No coprocessor answers: the line F exception (vector 11).
-    NotPresent,
-    /// An exception to take (a coprocessor protocol violation, a privilege violation ...): the vector.
-    Exception(u8),
-}
-
-/// The bus the core drives. Accesses are always aligned to their size (the core splits an unaligned one on the
-/// 68020 and 68030); `fc` is the function code (1 user data, 2 user program, 5 supervisor data, 6 supervisor program,
-/// 7 CPU space).
-pub trait Bus {
-    fn read(&mut self, addr: u32, size: Size, fc: u8) -> u32;
-    fn write(&mut self, addr: u32, size: Size, value: u32, fc: u8);
-    /// The clocks one access takes, asked only with `Cpu::timing` on: the logical address (masked), its size, whether it is a
-    /// write, and the clocks the instruction has taken so far (so a machine can tell where its video beam is).
-    fn access_clocks(&mut self, _addr: u32, _size: Size, _write: bool, _elapsed: u32) -> u32 {
-        4
-    }
-    fn iack(&mut self, _level: u8) -> Iack {
-        Iack::Autovector
-    }
-    fn reset_devices(&mut self) {}
-    /// A breakpoint acknowledge cycle (`BKPT #n`): the machine may answer with an opcode to execute instead.
-    fn breakpoint(&mut self, _number: u8) -> Option<u16> {
-        None
-    }
-    /// A coprocessor instruction (line F with a coprocessor id other than 0 or 1 for the integer unit's own traps).
-    /// `opcode` is the line F word, already fetched; `id` its coprocessor id (bits 11-9).
-    fn coprocessor(&mut self, _cpu: &mut Cpu, _id: u8, _opcode: u16) -> CoprocessorResult {
-        CoprocessorResult::NotPresent
-    }
-    /// Address translation (the 68030's on-chip PMMU lives in the machine, see the `rc-pmmu` crate): called for every
-    /// access with the logical address, the function code and whether it is a write; `read`/`write` then get the
-    /// physical address. An `Err` is a bus error (vector 2); the core restores the registers to their values at the
-    /// start of the instruction and stacks a format B frame whose PC is the instruction, so `RTE` restarts it.
-    /// The default is no translation.
-    fn translate(&mut self, addr: u32, _fc: u8, _write: bool) -> Result<u32, BusFault> {
-        Ok(addr)
-    }
-    /// The 68040's `PFLUSH` and `PTEST` (`op` is the instruction word; the address register is `cpu.a[op & 7]`, the
-    /// function code `cpu.dfc`). `PTEST` leaves its result in `cpu.regs040.mmusr`. Called after the privilege check.
-    fn mmu_op040(&mut self, _cpu: &mut Cpu, _op: u16) {}
-    /// A `MOVEC` wrote one of the 68040's MMU registers (TC, ITT0/1, DTT0/1, URP, SRP, MMUSR): the new set.
-    fn mmu_regs040(&mut self, _regs: &Regs040) {}
-}
-
-/// The access was refused by the address translation (see `Bus::translate`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BusFault;
 
 pub(crate) const SR_T1: u16 = 0x8000;
 pub(crate) const SR_T0: u16 = 0x4000;
@@ -340,7 +249,7 @@ impl Cpu {
     // ---- memory ----
 
     fn tr<B: Bus>(&self, bus: &mut B, addr: u32, fc: u8, write: bool) -> Result<u32, Exc> {
-        bus.translate(addr, fc, write)
+        bus.translate(addr, FunctionCode(fc), write)
             .map(|p| p & self.address_mask)
             .map_err(|_| Exc::BusError { addr, write, fc })
     }
@@ -358,17 +267,18 @@ impl Cpu {
 
     /// `read_mem` without its clocks.
     fn read_raw<B: Bus>(&mut self, bus: &mut B, addr: u32, size: Size, fc: u8) -> Result<u32, Exc> {
-        if size == Size::B {
+        if size == Size::Byte {
             let p = self.tr(bus, addr, fc, false)?;
-            return Ok(bus.read(p, size, fc) & 0xFF);
+            return Ok(cycle_read(bus, p, size, fc, addr)? & 0xFF);
         }
         if self.model == Model::M68008 {
             // An 8-bit bus: the high byte first, four clocks each (no address error: there is no odd boundary).
             let n = size.bytes();
             let mut v = 0u32;
             for i in 0..n {
-                let p = self.tr(bus, addr.wrapping_add(i), fc, false)?;
-                v = v << 8 | bus.read(p, Size::B, fc) & 0xFF;
+                let a = addr.wrapping_add(i);
+                let p = self.tr(bus, a, fc, false)?;
+                v = v << 8 | cycle_read(bus, p, Size::Byte, fc, a)? & 0xFF;
             }
             self.clocks += 4 * (n - 1);
             return Ok(v);
@@ -383,19 +293,19 @@ impl Cpu {
             for i in 0..n {
                 let a = addr.wrapping_add(i);
                 let p = self.tr(bus, a, fc, false)?;
-                v = v << 8 | bus.read(p, Size::B, fc) & 0xFF;
+                v = v << 8 | cycle_read(bus, p, Size::Byte, fc, a)? & 0xFF;
             }
             return Ok(v);
         }
-        if size == Size::L && (addr & 2 != 0 || !self.model.at_least_020()) {
+        if size == Size::Long && (addr & 2 != 0 || !self.model.at_least_020()) {
             let a2 = addr.wrapping_add(2);
             let (p1, p2) = (self.tr(bus, addr, fc, false)?, self.tr(bus, a2, fc, false)?);
-            let hi = bus.read(p1, Size::W, fc) & 0xFFFF;
-            let lo = bus.read(p2, Size::W, fc) & 0xFFFF;
+            let hi = cycle_read(bus, p1, Size::Word, fc, addr)? & 0xFFFF;
+            let lo = cycle_read(bus, p2, Size::Word, fc, a2)? & 0xFFFF;
             return Ok(hi << 16 | lo);
         }
         let p = self.tr(bus, addr, fc, false)?;
-        Ok(bus.read(p, size, fc) & size.mask())
+        Ok(cycle_read(bus, p, size, fc, addr)? & size.mask())
     }
 
     pub(crate) fn write_mem<B: Bus>(
@@ -408,16 +318,24 @@ impl Cpu {
     ) -> Result<(), Exc> {
         self.charge(bus, addr, size, true);
         self.last_write = (value, size.bytes() as u8);
-        if size == Size::B {
+        if size == Size::Byte {
             let p = self.tr(bus, addr, fc, true)?;
-            bus.write(p, size, value & 0xFF, fc);
+            cycle_write(bus, p, size, value & 0xFF, fc, addr)?;
             return Ok(());
         }
         if self.model == Model::M68008 {
             let n = size.bytes();
             for i in 0..n {
-                let p = self.tr(bus, addr.wrapping_add(i), fc, true)?;
-                bus.write(p, Size::B, (value >> (8 * (n - 1 - i))) & 0xFF, fc);
+                let a = addr.wrapping_add(i);
+                let p = self.tr(bus, a, fc, true)?;
+                cycle_write(
+                    bus,
+                    p,
+                    Size::Byte,
+                    (value >> (8 * (n - 1 - i))) & 0xFF,
+                    fc,
+                    a,
+                )?;
             }
             self.clocks += 4 * (n - 1);
             return Ok(());
@@ -431,19 +349,19 @@ impl Cpu {
                 let shift = 8 * (n - 1 - i);
                 let a = addr.wrapping_add(i);
                 let p = self.tr(bus, a, fc, true)?;
-                bus.write(p, Size::B, (value >> shift) & 0xFF, fc);
+                cycle_write(bus, p, Size::Byte, (value >> shift) & 0xFF, fc, a)?;
             }
             return Ok(());
         }
-        if size == Size::L && (addr & 2 != 0 || !self.model.at_least_020()) {
+        if size == Size::Long && (addr & 2 != 0 || !self.model.at_least_020()) {
             let a2 = addr.wrapping_add(2);
             let (p1, p2) = (self.tr(bus, addr, fc, true)?, self.tr(bus, a2, fc, true)?);
-            bus.write(p1, Size::W, value >> 16, fc);
-            bus.write(p2, Size::W, value & 0xFFFF, fc);
+            cycle_write(bus, p1, Size::Word, value >> 16, fc, addr)?;
+            cycle_write(bus, p2, Size::Word, value & 0xFFFF, fc, a2)?;
             return Ok(());
         }
         let p = self.tr(bus, addr, fc, true)?;
-        bus.write(p, size, value & size.mask(), fc);
+        cycle_write(bus, p, size, value & size.mask(), fc, addr)?;
         Ok(())
     }
 
@@ -473,9 +391,9 @@ impl Cpu {
         let pc = self.pc;
         let v = if self.timed() {
             self.charge_fetch(bus, pc);
-            self.read_raw(bus, pc, Size::W, fc)? as u16
+            self.read_raw(bus, pc, Size::Word, fc)? as u16
         } else {
-            self.read_mem(bus, pc, Size::W, fc)? as u16
+            self.read_mem(bus, pc, Size::Word, fc)? as u16
         };
         self.pc = pc.wrapping_add(2);
         if pc == self.insn_pc {
@@ -494,39 +412,47 @@ impl Cpu {
     pub(crate) fn push_word<B: Bus>(&mut self, bus: &mut B, v: u16) -> Result<(), Exc> {
         self.a[7] = self.a[7].wrapping_sub(2);
         let a = self.a[7];
-        self.wr(bus, a, Size::W, v as u32)
+        self.wr(bus, a, Size::Word, v as u32)
     }
 
     pub(crate) fn push_long<B: Bus>(&mut self, bus: &mut B, v: u32) -> Result<(), Exc> {
         self.a[7] = self.a[7].wrapping_sub(4);
         let a = self.a[7];
-        self.wr(bus, a, Size::L, v)
+        self.wr(bus, a, Size::Long, v)
     }
 
     pub(crate) fn pop_word<B: Bus>(&mut self, bus: &mut B) -> Result<u16, Exc> {
         let a = self.a[7];
-        let v = self.rd(bus, a, Size::W)? as u16;
+        let v = self.rd(bus, a, Size::Word)? as u16;
         self.a[7] = a.wrapping_add(2);
         Ok(v)
     }
 
     pub(crate) fn pop_long<B: Bus>(&mut self, bus: &mut B) -> Result<u32, Exc> {
         let a = self.a[7];
-        let v = self.rd(bus, a, Size::L)?;
+        let v = self.rd(bus, a, Size::Long)?;
         self.a[7] = a.wrapping_add(4);
         Ok(v)
     }
 
     // ---- exceptions ----
 
+    /// A long from supervisor data space, as two words, for the vectors. A refused read halts (a double bus fault).
+    fn supervisor_long<B: Bus>(&mut self, bus: &mut B, addr: u32) -> u32 {
+        let mut value = 0;
+        for a in [addr, addr.wrapping_add(2)] {
+            match bus.read(a, Size::Word, FunctionCode::SUPERVISOR_DATA) {
+                Ok(word) => value = value << 16 | word & 0xFFFF,
+                Err(BusFault) => self.halted = true,
+            }
+        }
+        value
+    }
+
     /// Reads a vector through the vector base register.
     pub(crate) fn vector_address<B: Bus>(&mut self, bus: &mut B, vector: u8) -> u32 {
         let addr = self.vbr.wrapping_add(vector as u32 * 4);
-        let fc = if self.supervisor() { 5 } else { 1 };
-        let _ = fc;
-        let hi = bus.read(addr & !1, Size::W, 5) & 0xFFFF;
-        let lo = bus.read((addr & !1).wrapping_add(2), Size::W, 5) & 0xFFFF;
-        hi << 16 | lo
+        self.supervisor_long(bus, addr & !1)
     }
 
     /// Stacks an exception frame and continues at the vector's handler. `format2`: the 68020/68030 six-word frame
@@ -590,36 +516,7 @@ impl Cpu {
                 self.fault = Some((addr, write));
                 let old = self.enter_supervisor();
                 let ipc = self.insn_pc;
-                // an address error frame: the 68000 group 0 frame is 7 words; the 010+ frames are format 8/A (zeros
-                // for the internal state, the fault address and the read/write bit where the manuals put them)
-                let r = (|| -> Result<(), Exc> {
-                    if !self.model.at_least_010() {
-                        let ir = 0u16;
-                        self.push_long(bus, ipc)?;
-                        self.push_word(bus, old)?;
-                        self.push_word(bus, ir)?;
-                        self.push_long(bus, addr)?;
-                        self.push_word(bus, if write { 0 } else { 0x10 } | self.data_fc() as u16)?;
-                    } else {
-                        let ssw: u16 = if write { 0 } else { 0x100 } | self.data_fc() as u16;
-                        let words = if self.model.at_least_020() { 12 } else { 24 };
-                        for _ in 0..words {
-                            self.push_word(bus, 0)?;
-                        }
-                        self.push_long(bus, addr)?;
-                        self.push_word(bus, ssw)?;
-                        self.push_word(bus, 0)?;
-                        let fmt: u16 = if self.model.at_least_020() {
-                            0xA000
-                        } else {
-                            0x8000
-                        };
-                        self.push_word(bus, fmt | 3 << 2)?;
-                        self.push_long(bus, ipc)?;
-                        self.push_word(bus, old)?;
-                    }
-                    Ok(())
-                })();
+                let r = self.push_fault_frame(bus, addr, write, self.data_fc(), old, ipc, 3);
                 if r.is_err() {
                     self.halted = true;
                     return;
@@ -627,6 +524,48 @@ impl Cpu {
                 self.pc = self.vector_address(bus, 3);
             }
         }
+    }
+
+    /// The frame of an address error or a refused access on a model before the 68020: the 68000's group 0 frame (7 words) or the
+    /// 68010's format 8 (zeros for the internal state, the fault address and the read/write bit where the manuals put them),
+    /// and on the 68020 and later the format A one for an address error. `vector` is the vector number the frame names.
+    #[allow(clippy::too_many_arguments)]
+    fn push_fault_frame<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        addr: u32,
+        write: bool,
+        fc: u8,
+        old: u16,
+        ipc: u32,
+        vector: u16,
+    ) -> Result<(), Exc> {
+        if !self.model.at_least_010() {
+            let ir = 0u16;
+            self.push_long(bus, ipc)?;
+            self.push_word(bus, old)?;
+            self.push_word(bus, ir)?;
+            self.push_long(bus, addr)?;
+            self.push_word(bus, if write { 0 } else { 0x10 } | u16::from(fc))?;
+        } else {
+            let ssw: u16 = if write { 0 } else { 0x100 } | u16::from(fc);
+            let words = if self.model.at_least_020() { 12 } else { 24 };
+            for _ in 0..words {
+                self.push_word(bus, 0)?;
+            }
+            self.push_long(bus, addr)?;
+            self.push_word(bus, ssw)?;
+            self.push_word(bus, 0)?;
+            let fmt: u16 = if self.model.at_least_020() {
+                0xA000
+            } else {
+                0x8000
+            };
+            self.push_word(bus, fmt | vector << 2)?;
+            self.push_long(bus, ipc)?;
+            self.push_word(bus, old)?;
+        }
+        Ok(())
     }
 
     /// An access fault: registers back to the start of the instruction, a format B frame (46 words: the header, the
@@ -689,6 +628,17 @@ impl Cpu {
             self.pc = self.vector_address(bus, 2);
             return;
         }
+        if !self.model.at_least_020() {
+            if self
+                .push_fault_frame(bus, addr, write, fc & 7, old, pc, 2)
+                .is_err()
+            {
+                self.halted = true;
+                return;
+            }
+            self.pc = self.vector_address(bus, 2);
+            return;
+        }
         let ssw: u16 = 0x0100 | if write { 0 } else { 0x40 } | (fc as u16 & 7);
         let mut w = [0u16; 46];
         w[0] = old;
@@ -721,13 +671,9 @@ impl Cpu {
         self.icache = Default::default();
         self.stopped = false;
         self.halted = false;
-        let hi = bus.read(0, Size::W, 5) & 0xFFFF;
-        let lo = bus.read(2, Size::W, 5) & 0xFFFF;
-        self.isp = hi << 16 | lo;
+        self.isp = self.supervisor_long(bus, 0);
         self.a[7] = self.isp;
-        let hi = bus.read(4, Size::W, 5) & 0xFFFF;
-        let lo = bus.read(6, Size::W, 5) & 0xFFFF;
-        self.pc = hi << 16 | lo;
+        self.pc = self.supervisor_long(bus, 4);
     }
 
     /// Runs one instruction (or takes one interrupt) and returns an estimate of the clocks it took.
@@ -805,9 +751,9 @@ impl Cpu {
         self.set_sr((old | SR_S) & !(SR_T1 | SR_T0));
         self.set_sr((self.sr & !SR_I) | (level as u16) << 8);
         let vector = match bus.iack(level) {
-            Iack::Vector(v) => v,
-            Iack::Autovector => 24 + level,
-            Iack::Spurious => 24,
+            IackResponse::Vector(v) => v,
+            IackResponse::Autovector => 24 + level,
+            IackResponse::Spurious => 24,
         };
         let pc = self.pc;
         self.take_exception(bus, vector, pc, old, false, pc);
@@ -825,6 +771,34 @@ impl Cpu {
             }
         }
     }
+}
+
+/// One read cycle at the physical address `p`; a refused one is a bus error at the logical address `addr`.
+#[inline]
+fn cycle_read<B: Bus>(bus: &mut B, p: u32, size: Size, fc: u8, addr: u32) -> Result<u32, Exc> {
+    bus.read(p, size, FunctionCode(fc))
+        .map_err(|BusFault| Exc::BusError {
+            addr,
+            write: false,
+            fc,
+        })
+}
+
+#[inline]
+fn cycle_write<B: Bus>(
+    bus: &mut B,
+    p: u32,
+    size: Size,
+    value: u32,
+    fc: u8,
+    addr: u32,
+) -> Result<(), Exc> {
+    bus.write(p, size, value, FunctionCode(fc))
+        .map_err(|BusFault| Exc::BusError {
+            addr,
+            write: true,
+            fc,
+        })
 }
 
 /// An access fault while a coprocessor fetched an extension word.

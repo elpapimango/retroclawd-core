@@ -53,24 +53,36 @@ impl HasMmu040 for Sys {
 }
 
 impl Bus for Sys {
-    fn read(&mut self, a: u32, s: Size, _fc: u8) -> u32 {
-        (0..s.bytes() as usize).fold(0u32, |v, i| v << 8 | self.ram[a as usize + i] as u32)
+    fn read(&mut self, a: u32, s: Size, _fc: m68k::FunctionCode) -> Result<u32, m68k::BusFault> {
+        Ok({ (0..s.bytes() as usize).fold(0u32, |v, i| v << 8 | self.ram[a as usize + i] as u32) })
     }
-    fn write(&mut self, a: u32, s: Size, v: u32, _fc: u8) {
+    fn write(
+        &mut self,
+        a: u32,
+        s: Size,
+        v: u32,
+        _fc: m68k::FunctionCode,
+    ) -> Result<(), m68k::BusFault> {
         let n = s.bytes() as usize;
         for i in 0..n {
             self.ram[a as usize + i] = (v >> (8 * (n - 1 - i))) as u8;
         }
+        Ok(())
     }
-    fn translate(&mut self, addr: u32, fc: u8, write: bool) -> Result<u32, BusFault> {
+    fn translate(
+        &mut self,
+        addr: u32,
+        fc: m68k::FunctionCode,
+        write: bool,
+    ) -> Result<u32, BusFault> {
         mmu040::translate(self, addr, fc, write)
     }
 }
 
 const E: u32 = 0x8000;
 const P8K: u32 = 0x4000;
-const USER_DATA: u8 = 1;
-const SUP_DATA: u8 = 5;
+const USER_DATA: m68k::FunctionCode = m68k::FunctionCode::USER_DATA;
+const SUP_DATA: m68k::FunctionCode = m68k::FunctionCode::SUPERVISOR_DATA;
 
 #[test]
 fn disabled_is_the_identity() {
@@ -190,7 +202,7 @@ fn the_atc_keeps_a_translation_until_it_is_flushed() {
     // PFLUSH (A0) with DFC = supervisor data
     let mut cpu = Cpu::new(Model::M68040);
     cpu.a[0] = 0x3000;
-    cpu.dfc = SUP_DATA;
+    cpu.dfc = SUP_DATA.0;
     mmu040::execute(&mut cpu, &mut s, 0xF508);
     assert_eq!(s.translate(0x3000, SUP_DATA, false), Ok(0x8000));
 }
@@ -202,7 +214,7 @@ fn ptest_reports_the_page_in_mmusr() {
     s.enable(E);
     let mut cpu = Cpu::new(Model::M68040);
     cpu.a[0] = 0x3456;
-    cpu.dfc = SUP_DATA;
+    cpu.dfc = SUP_DATA.0;
     mmu040::execute(&mut cpu, &mut s, 0xF568); // PTESTR (A0)
     let m = cpu.regs040.mmusr;
     assert_eq!(m & 0xFFFF_F000, 0x7000, "physical page");

@@ -11,7 +11,8 @@
 //! that starts passing fails it too.
 
 use flate2::read::GzDecoder;
-use mc68000::{BusFault, Cpu, FunctionCode, IackResponse, M68kBus, Size};
+use m68k::m68000::Cpu;
+use m68k::{Bus, BusFault, FunctionCode, IackResponse, Size};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -89,11 +90,12 @@ impl TestBus {
     }
 }
 
-impl M68kBus for TestBus {
+impl Bus for TestBus {
     fn read(&mut self, addr: u32, size: Size, fc: FunctionCode) -> Result<u32, BusFault> {
         let value = match size {
             Size::Byte => self.byte(addr) as u32,
             Size::Word => u16::from_be_bytes([self.byte(addr), self.byte(addr + 1)]) as u32,
+            Size::Long => unreachable!("the 68000 has a 16-bit bus"),
         };
         self.events.push(Event::Access {
             write: false,
@@ -121,6 +123,7 @@ impl M68kBus for TestBus {
                 self.ram.insert(addr, hi);
                 self.ram.insert((addr + 1) & 0xFF_FFFF, lo);
             }
+            Size::Long => unreachable!("the 68000 has a 16-bit bus"),
         }
         let value = if size == Size::Byte {
             value & 0xFF
