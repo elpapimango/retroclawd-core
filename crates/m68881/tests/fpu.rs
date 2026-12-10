@@ -335,7 +335,7 @@ fn a_strict_040_traps_what_the_silicon_leaves_to_software() {
         ("fmove.p fp0,(a0){#2}", &[0xF210, 0x6C02], true),
         ("fadd fp0,fp1", &[0xF200, 0x0422], false),
         ("fmove fp0,fp1", &[0xF200, 0x0480], false),
-        ("fsadd fp0,fp1", &[0xF200, 0x0462 | 0x0000], false),
+        ("fsadd fp0,fp1", &[0xF200, 0x0462], false),
         ("fsqrt fp0,fp1", &[0xF200, 0x0484], false),
     ];
     for strict in [false, true] {
