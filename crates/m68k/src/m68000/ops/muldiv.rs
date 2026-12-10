@@ -6,6 +6,7 @@
 //! case 140 / 158"), checked clock for clock against SingleStepTests.
 
 use crate::bus::Bus;
+use crate::m68000::Timing;
 use crate::m68000::cpu::{Cpu, Fault};
 use crate::m68000::opcodes::Sz;
 use crate::m68000::ops::move_::src_field;
@@ -65,7 +66,7 @@ fn divs_clocks(dividend: i32, divisor: i16) -> u32 {
     clocks
 }
 
-impl Cpu {
+impl<T: Timing> Cpu<T> {
     pub(crate) fn op_mul<B: Bus>(
         &mut self,
         bus: &mut B,

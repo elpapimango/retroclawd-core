@@ -3,11 +3,12 @@
 //! forms take 6 + 2n (byte, word) or 8 + 2n (long) clocks; memory forms 8 + EA.
 
 use crate::bus::Bus;
+use crate::m68000::Timing;
 use crate::m68000::cpu::{Cpu, Fault};
 use crate::m68000::opcodes::{Shift, Sz};
 use crate::m68000::ops::move_::src_field;
 
-impl Cpu {
+impl<T: Timing> Cpu<T> {
     /// Shifts `v` (at `sz`) `count` times; returns the result and sets X, N, Z, V, C.
     fn shift(&mut self, kind: Shift, left: bool, v: u32, count: u32, sz: Sz) -> u32 {
         let msb = sz.msb();

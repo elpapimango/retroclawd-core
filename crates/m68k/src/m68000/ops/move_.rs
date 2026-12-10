@@ -1,6 +1,7 @@
 //! Data movement: MOVE, MOVEA, MOVEQ, LEA, PEA, CLR, TST, EXG, SWAP, EXT (PRM chapter 4).
 
 use crate::bus::Bus;
+use crate::m68000::Timing;
 use crate::m68000::cpu::{Cpu, Fault};
 use crate::m68000::ea::{Loc, sext8, sext16};
 use crate::m68000::opcodes::Sz;
@@ -15,7 +16,7 @@ fn indexed(mode: u16, reg: u16) -> bool {
     mode == 6 || (mode == 7 && reg == 3)
 }
 
-impl Cpu {
+impl<T: Timing> Cpu<T> {
     pub(crate) fn op_move<B: Bus>(&mut self, bus: &mut B, op: u16, sz: Sz) -> Result<(), Fault> {
         let (m, r) = src_field(op);
         let src = self.ea(bus, m, r, sz, false)?;

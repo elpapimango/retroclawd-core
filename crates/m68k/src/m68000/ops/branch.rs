@@ -4,12 +4,13 @@
 //! cycle; the target is then fetched into an empty queue (two reads). Clock counts: UM Tables 8-9 and 8-10.
 
 use crate::bus::{Bus, Size};
+use crate::m68000::Timing;
 use crate::m68000::cpu::{Cpu, Fault};
 use crate::m68000::ea::{Loc, sext8, sext16};
 use crate::m68000::opcodes::Sz;
 use crate::m68000::ops::move_::src_field;
 
-impl Cpu {
+impl<T: Timing> Cpu<T> {
     /// Condition `cc` (PRM Table 3-19) against the current flags.
     pub(crate) fn condition(&self, cc: u16) -> bool {
         let sr = self.sr();

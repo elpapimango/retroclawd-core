@@ -11,6 +11,8 @@ mod ea;
 mod exception;
 pub mod opcodes;
 mod ops;
+mod timing;
 
 pub use cpu::{Cpu, RunState};
 pub use exception::{ExceptionRecord, FaultInfo};
+pub use timing::{BusCycles, Timing};

@@ -4,6 +4,8 @@
 //!
 //! - [`m68000::Cpu`]: the 68000, exact to the bus cycle, checked against SingleStepTests 68000/v1 (see
 //!   `tests/singlestep-expected.md`). Until version 0.1.1 it was the crate `rc-mc68000`, which is no longer developed.
+//!   Its clock accounting is a type parameter, `Cpu<T: m68000::Timing>`; `m68000::BusCycles` (every bus cycle, as the chip)
+//!   is the default and the only timing built.
 //! - [`Cpu`]: every model, instruction-exact.
 //!
 //! [`Cpu`] covers the whole family (`Model`): the 68000 instruction set (the 68008 is the same set on an 8-bit data bus: every

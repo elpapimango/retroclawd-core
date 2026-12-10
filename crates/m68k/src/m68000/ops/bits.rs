@@ -2,12 +2,13 @@
 //! TAS (PRM chapter 4). On a data register the bit number is taken modulo 32, on memory (a byte) modulo 8.
 
 use crate::bus::Bus;
+use crate::m68000::Timing;
 use crate::m68000::cpu::{Cpu, Fault};
 use crate::m68000::ea::Loc;
 use crate::m68000::opcodes::Sz;
 use crate::m68000::ops::move_::src_field;
 
-impl Cpu {
+impl<T: Timing> Cpu<T> {
     /// `kind` is bits 7-6: 0 BTST, 1 BCHG, 2 BCLR, 3 BSET.
     pub(crate) fn op_bit<B: Bus>(
         &mut self,
