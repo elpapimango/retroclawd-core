@@ -694,7 +694,7 @@ impl Cpu {
                 self.a = rotated;
                 self.set_zn(rotated);
 
-                if self.p & FLAG_D != 0 {
+                if self.decimal && self.p & FLAG_D != 0 {
                     let overflow = (rotated ^ anded) & 0x40 != 0;
                     let mut result = rotated;
                     if (anded & 0x0F) + (anded & 0x01) > 5 {
