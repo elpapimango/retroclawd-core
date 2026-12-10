@@ -5,6 +5,7 @@
 //! Tables 8-4 to 8-7 give for long operations on registers and for address-register destinations.
 
 use crate::bus::{Bus, Size};
+use crate::m68000::Timing;
 use crate::m68000::cpu::{Cpu, Fault};
 use crate::m68000::ea::{Loc, sext16};
 use crate::m68000::opcodes::{Alu, Sz};
@@ -22,7 +23,7 @@ fn reg_or_imm(mode: u16, reg: u16) -> bool {
     mode <= 1 || (mode == 7 && reg == 4)
 }
 
-impl Cpu {
+impl<T: Timing> Cpu<T> {
     fn set_ccr(&mut self, ccr: u16) {
         self.set_sr((self.sr() & 0xFF00) | ccr);
     }

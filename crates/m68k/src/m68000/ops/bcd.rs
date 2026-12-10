@@ -2,6 +2,7 @@
 //! The BCD flags N and V, undefined in PRM, follow the hardware as SingleStepTests records it.
 
 use crate::bus::Bus;
+use crate::m68000::Timing;
 use crate::m68000::cpu::{Cpu, Fault};
 use crate::m68000::opcodes::Sz;
 use crate::m68000::ops::move_::src_field;
@@ -10,7 +11,7 @@ pub(crate) const VECTOR_CHK: u8 = 6;
 pub(crate) const VECTOR_TRAPV: u8 = 7;
 pub(crate) const VECTOR_TRAP0: u8 = 32;
 
-impl Cpu {
+impl<T: Timing> Cpu<T> {
     fn x(&self) -> u32 {
         ((self.sr() >> 4) & 1) as u32
     }

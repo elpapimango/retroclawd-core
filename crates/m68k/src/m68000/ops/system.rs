@@ -3,6 +3,7 @@
 //! mode raise a privilege violation (vector 8).
 
 use crate::bus::{Bus, Size};
+use crate::m68000::Timing;
 use crate::m68000::cpu::{Cpu, Fault, SR_S};
 use crate::m68000::ea::{Loc, sext16};
 use crate::m68000::opcodes::{Logic, Sz};
@@ -10,7 +11,7 @@ use crate::m68000::ops::move_::src_field;
 
 pub(crate) const VECTOR_PRIVILEGE: u8 = 8;
 
-impl Cpu {
+impl<T: Timing> Cpu<T> {
     pub(crate) fn require_supervisor(&mut self) -> Result<(), Fault> {
         if self.sr() & SR_S != 0 {
             Ok(())

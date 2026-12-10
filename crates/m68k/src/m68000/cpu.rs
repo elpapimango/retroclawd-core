@@ -2,6 +2,7 @@
 
 use crate::bus::{Bus, FunctionCode, Size};
 use crate::m68000::opcodes::{Op, decode};
+use crate::m68000::{BusCycles, Timing};
 use serde::{Deserialize, Serialize};
 
 pub(crate) const SR_T: u16 = 0x8000;
@@ -43,7 +44,7 @@ pub(crate) enum Fault {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Cpu {
+pub struct Cpu<T: Timing = BusCycles> {
     pub d: [u32; 8],
     /// A0-A6; A7 is `usp` or `ssp` depending on S.
     pub a: [u32; 7],
@@ -89,6 +90,9 @@ pub struct Cpu {
     /// Internal clocks not yet passed to `Bus::sync`.
     #[serde(skip)]
     unsynced: u32,
+    /// What the clocks cost; a zero-sized type for the one timing there is.
+    #[serde(skip)]
+    timing: T,
 }
 
 impl Default for Cpu {
@@ -98,7 +102,15 @@ impl Default for Cpu {
 }
 
 impl Cpu {
+    /// A 68000 whose clocks are those of every bus cycle ([`BusCycles`]).
     pub fn new() -> Self {
+        Self::with_timing(BusCycles)
+    }
+}
+
+impl<T: Timing> Cpu<T> {
+    /// A 68000 whose clocks cost what `timing` says.
+    pub fn with_timing(timing: T) -> Self {
         Self {
             d: [0; 8],
             a: [0; 7],
@@ -120,6 +132,7 @@ impl Cpu {
             exception_idle: 0,
             clocks: 0,
             unsynced: 0,
+            timing,
         }
     }
 
@@ -203,6 +216,7 @@ impl Cpu {
 
     /// `n` internal clocks with no bus cycle.
     pub(crate) fn idle(&mut self, n: u32) {
+        let n = self.timing.idle(n);
         self.clocks += n;
         self.unsynced += n;
     }
@@ -232,7 +246,7 @@ impl Cpu {
             });
         }
         self.flush_sync(bus);
-        self.clocks += 4;
+        self.clocks += self.timing.read(size, instruction);
         bus.read(addr & ADDR_MASK, size, fc)
             .map_err(|_| Fault::Bus {
                 addr,
@@ -260,7 +274,7 @@ impl Cpu {
             });
         }
         self.flush_sync(bus);
-        self.clocks += 4;
+        self.clocks += self.timing.write(size);
         bus.write(addr & ADDR_MASK, size, value, fc)
             .map_err(|_| Fault::Bus {
                 addr,

@@ -1,6 +1,7 @@
 //! Logical operations: AND, OR, EOR (register, memory and immediate forms) and NOT (PRM chapter 4).
 
 use crate::bus::Bus;
+use crate::m68000::Timing;
 use crate::m68000::cpu::{Cpu, Fault};
 use crate::m68000::ea::Loc;
 use crate::m68000::opcodes::{Logic, Sz};
@@ -14,7 +15,7 @@ fn apply(logic: Logic, d: u32, s: u32) -> u32 {
     }
 }
 
-impl Cpu {
+impl<T: Timing> Cpu<T> {
     /// AND/OR `<ea>,Dn`.
     pub(crate) fn op_logic<B: Bus>(
         &mut self,

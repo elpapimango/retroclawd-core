@@ -4,6 +4,7 @@
 //! indexed modes spend 2 internal clocks computing the address, except `-(An)` as a MOVE destination.
 
 use crate::bus::{Bus, Size};
+use crate::m68000::Timing;
 use crate::m68000::cpu::{Cpu, Fault};
 use crate::m68000::opcodes::Sz;
 
@@ -24,7 +25,7 @@ pub(crate) fn sext16(v: u32) -> u32 {
     v as u16 as i16 as i32 as u32
 }
 
-impl Cpu {
+impl<T: Timing> Cpu<T> {
     /// Computes the effective address of field (`mode`, `reg`) for an operand of size `sz`, consuming extension
     /// words and applying `(An)+`/`-(An)` (a byte on A7 moves it by 2, PRM 2.2.4). `move_dst`: the destination of
     /// a MOVE, whose `-(An)` costs no extra clocks.

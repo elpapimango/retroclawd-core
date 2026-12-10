@@ -6,6 +6,7 @@
 //! What a group 0 frame holds and when its cycles happen are checked against SingleStepTests.
 
 use crate::bus::{Bus, FunctionCode, IackResponse};
+use crate::m68000::Timing;
 use crate::m68000::cpu::{Cpu, Fault, RunState, SR_MASK, SR_S, SR_T};
 use crate::m68000::opcodes::Sz;
 
@@ -37,7 +38,7 @@ pub struct FaultInfo {
     pub fc: FunctionCode,
 }
 
-impl Cpu {
+impl<T: Timing> Cpu<T> {
     /// The bus or address error that halted the CPU (a double fault, or a fault reading the reset vectors).
     pub fn halt_reason(&self) -> Option<FaultInfo> {
         self.halt_fault
