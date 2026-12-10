@@ -8,6 +8,8 @@
 //!   is the default and the only timing built.
 //! - [`Cpu`]: every model, instruction-exact.
 //!
+//! [`Processor`] holds either, for a machine whose model is a setting.
+//!
 //! [`Cpu`] covers the whole family (`Model`): the 68000 instruction set (the 68008 is the same set on an 8-bit data bus: every
 //! word or long access reaches `Bus` as byte accesses, `Cpu::address_mask` is its 22 address lines); from the 68010 `MOVEC`, `MOVES`, `RTD`, `BKPT`,
 //! `MOVE from CCR` and the vector base register; from the 68020 the 32-bit address space with unaligned access,
@@ -32,8 +34,10 @@ mod ea;
 mod exec;
 mod fields;
 pub mod m68000;
+mod processor;
 mod timing;
 
 pub use bus::{Bus, BusFault, CoprocessorResult, FunctionCode, IackResponse, Size};
 pub use cpu::{Cpu, CpuFault, Model, Regs040};
 pub use ea::CpOperand;
+pub use processor::Processor;
