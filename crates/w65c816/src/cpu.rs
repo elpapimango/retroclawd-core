@@ -312,8 +312,14 @@ impl Cpu {
 
     /// A 16-bit pointer in the direct page; the high byte of an emulation mode pointer at the end of a page wraps.
     fn dp_pointer16<B: Bus>(&mut self, bus: &mut B, lo_addr: u32) -> u16 {
+        let wrap = self.e && self.d & 0xFF == 0;
+        self.dp_pointer16_wrap(bus, lo_addr, wrap)
+    }
+
+    /// As `dp_pointer16`, with the page wrap of the high byte chosen by the caller.
+    fn dp_pointer16_wrap<B: Bus>(&mut self, bus: &mut B, lo_addr: u32, wrap: bool) -> u16 {
         let lo = self.rd(bus, lo_addr) as u16;
-        let hi_addr = if self.e && self.d & 0xFF == 0 {
+        let hi_addr = if wrap {
             (lo_addr & 0xFF00) | ((lo_addr + 1) & 0xFF)
         } else {
             (lo_addr + 1) & 0xFFFF
@@ -401,7 +407,9 @@ impl Cpu {
                 self.dp_penalty(bus);
                 self.io_pc(bus);
                 let p = self.dp_addr(off, self.x);
-                let ptr = self.dp_pointer16(bus, p);
+                // Emulation mode with DL != 0: the low byte comes from D+off+X without a page wrap, but the high byte's +1
+                // wraps inside that address's page (undocumented; checked by gilyon's cputest, test 27).
+                let ptr = self.dp_pointer16_wrap(bus, p, self.e);
                 Ea {
                     addr: db | ptr as u32,
                     wrap16: false,
