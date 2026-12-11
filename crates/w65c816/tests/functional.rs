@@ -126,3 +126,18 @@ fn cycle_counts_follow_the_datasheet() {
     assert_eq!(cpu.step(&mut ram), 4); // STA abs
     assert_eq!(cpu.step(&mut ram), 6); // JSR
 }
+
+#[test]
+fn emulation_mode_direct_x_indirect_wraps_only_the_pointers_high_byte() {
+    // LDA ($F7,X) with D = $011A and X = $EE: the pointer's low byte is at $2FF (no page wrap), its high byte at $200 (the +1
+    // wraps inside the page). Undocumented; gilyon's cputest test 27 checks it.
+    let (mut cpu, mut ram) = machine(&[0xA1, 0xF7]);
+    cpu.d = 0x011A;
+    cpu.x = 0x00EE;
+    ram.0[0x2FF] = 0x34;
+    ram.0[0x200] = 0x12;
+    ram.0[0x300] = 0x99; // where a plain +1 would have looked
+    ram.0[0x1234] = 0xED;
+    run(&mut cpu, &mut ram, 1);
+    assert_eq!(cpu.a & 0xFF, 0xED);
+}
