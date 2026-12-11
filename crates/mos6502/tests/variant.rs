@@ -55,6 +55,38 @@ fn old_saved_states_without_the_field_still_load() {
     assert!(back.decimal);
 }
 
+/// The serialised fields are the published ones, in order: a positional format (bincode, which the machines' save
+/// states use) reads old states only while no field is added. `decimal` is a property of the chip variant, not of a
+/// saved moment, so the machine that is a 2A03 sets it again after loading a state; a state loaded without it is an NMOS
+/// 6502. Found when the C64's layout guard failed after 0.1.2 serialised the field (2026-12-11).
+#[test]
+fn the_variant_flag_is_not_part_of_the_serialised_registers() {
+    for cpu in [Cpu::new(), Cpu::ricoh_2a03()] {
+        let v = serde_json::to_value(cpu).unwrap();
+        let keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+        let mut sorted = keys.clone();
+        sorted.sort_unstable();
+        assert_eq!(
+            sorted,
+            [
+                "a",
+                "halted",
+                "irq_pending",
+                "nmi_pending",
+                "p",
+                "pc",
+                "sp",
+                "x",
+                "y"
+            ],
+        );
+        assert!(!keys.contains(&"decimal"));
+    }
+    // a 2A03 state loads as an NMOS 6502 until the machine says otherwise
+    let v = serde_json::to_value(Cpu::ricoh_2a03()).unwrap();
+    assert!(serde_json::from_value::<Cpu>(v).unwrap().decimal);
+}
+
 // SED; LDA #$FF; SEC; ARR #$FF
 const ARR: [u8; 6] = [0xF8, 0xA9, 0xFF, 0x38, 0x6B, 0xFF];
 

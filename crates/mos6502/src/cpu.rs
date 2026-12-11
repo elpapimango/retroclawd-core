@@ -51,7 +51,10 @@ pub struct Cpu {
 
     /// Whether the `D` flag switches `ADC`/`SBC` to BCD. True for the NMOS 6502; the Ricoh 2A03/2A07 (NES, Famicom)
     /// has no decimal mode: the flag is stored and pushed but arithmetic stays binary.
-    #[serde(default = "decimal_default")]
+    ///
+    /// Not serialised (like `irq_poll_mask`): the published register layout stays what 0.1.0 wrote, so older saved
+    /// states still load; a loaded state is an NMOS 6502, and a machine that is a 2A03 sets this again after loading.
+    #[serde(skip, default = "decimal_default")]
     pub decimal: bool,
 }
 
