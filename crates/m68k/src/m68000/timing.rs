@@ -19,6 +19,8 @@ pub trait Timing: Copy + Default + std::fmt::Debug + PartialEq + Eq + 'static {
 }
 
 /// Every bus cycle takes the four clocks of the real chip (UM Table 8-14 and the SingleStepTests cycle counts).
+/// The default `Timing` of `Cpu<T>`; a `Timing` that charges less than the chip (a fast mode) must still return the
+/// same register and memory results, only its clock counts differ, and `Cpu::new` exists for `BusCycles` alone.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BusCycles;
 

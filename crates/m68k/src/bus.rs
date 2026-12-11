@@ -107,8 +107,8 @@ pub trait Bus {
     fn iack(&mut self, _level: u8) -> IackResponse {
         IackResponse::Autovector
     }
-    /// 68000 engine only. Internal (non-bus) CPU clocks since the previous call; each bus access itself takes 4 clocks and
-    /// is not included. Called before every access and at the end of every instruction. A machine that only needs the
+    /// 68000 engine only. Internal (non-bus) CPU clocks since the previous call; each bus access itself takes the clocks the
+    /// engine's `Timing` gives it (4 with `BusCycles`, the default) and is not included. Called before every access and at the end of every instruction. A machine that only needs the
     /// instruction's total (returned by `step`) leaves it empty.
     fn sync(&mut self, _internal_clocks: u32) {}
     /// The RESET instruction asserted the RESET line (UM 6.3.1): reset the external devices.
