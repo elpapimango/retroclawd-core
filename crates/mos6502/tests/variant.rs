@@ -54,3 +54,15 @@ fn old_saved_states_without_the_field_still_load() {
     let back: Cpu = serde_json::from_value(v).unwrap();
     assert!(back.decimal);
 }
+
+// SED; LDA #$FF; SEC; ARR #$FF
+const ARR: [u8; 6] = [0xF8, 0xA9, 0xFF, 0x38, 0x6B, 0xFF];
+
+#[test]
+fn the_2a03_does_arr_in_binary_even_with_d_set() {
+    let cpu = run(Cpu::ricoh_2a03(), &ARR);
+    assert_eq!(cpu.a, 0xFF);
+    assert_eq!(cpu.p & 0x41, 0x01, "C from bit 6, V = bit 6 xor bit 5");
+    // the NMOS part applies its decimal corrections
+    assert_ne!(run(Cpu::new(), &ARR).a, 0xFF);
+}
