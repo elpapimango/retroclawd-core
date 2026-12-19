@@ -33,6 +33,9 @@ const EXTENDED_DISC_SIGNATURE: &[u8] = b"EXTENDED CPC DSK File\r\nDisk-Info\r\n"
 const DISC_MAGIC: &[u8] = b"MV - CPC";
 const EXTENDED_MAGIC: &[u8] = b"EXTENDED";
 const TRACK_SIGNATURE: &[u8] = b"Track-Info\r\n";
+/// What reading checks of a track header: some tools write `Track-Info` followed by spaces or a NUL instead of CR LF (real
+/// files such as Action Fighter's do), and other emulators only compare these ten bytes.
+const TRACK_MAGIC: &[u8] = b"Track-Info";
 const BLOCK_SIZE: usize = 0x100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -438,7 +441,7 @@ fn parse_track(bytes: &[u8], offset: usize, index: usize) -> Result<Track, Error
     let block = bytes
         .get(offset..offset + BLOCK_SIZE)
         .ok_or(Error::TruncatedTrack(index))?;
-    if &block[..TRACK_SIGNATURE.len()] != TRACK_SIGNATURE {
+    if &block[..TRACK_MAGIC.len()] != TRACK_MAGIC {
         return Err(Error::TruncatedTrack(index));
     }
     let sector_count = block[0x15] as usize;
@@ -590,6 +593,17 @@ mod tests {
         bytes.extend(sector_data);
 
         bytes
+    }
+
+    #[test]
+    fn a_track_header_is_recognised_by_its_ten_character_prefix() {
+        // "Track-Info" then spaces, as some dumping tools write it
+        let mut bytes = build_minimal_dsk();
+        bytes[BLOCK_SIZE + 10..BLOCK_SIZE + 13].copy_from_slice(b"   ");
+        assert!(parse(&bytes).is_ok());
+        // but not a header that does not start with it
+        bytes[BLOCK_SIZE] = b'X';
+        assert!(matches!(parse(&bytes), Err(Error::TruncatedTrack(0))));
     }
 
     #[test]
