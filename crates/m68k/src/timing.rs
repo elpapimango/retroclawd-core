@@ -32,11 +32,20 @@ fn execution_clocks(op: u16, taken: bool) -> u32 {
     let mode = (op >> 3) & 7;
     // a memory operand: any mode past the registers but the immediate
     let memory = mode >= 2 && !(mode == 7 && op & 7 == 4);
+    // (An), (An)+ and -(An): no address to work out
+    let plain = (2..=4).contains(&mode);
     match op >> 12 {
         // MOVE and MOVEA: to or from memory they cost their accesses only
         1..=3 if memory || (op >> 6) & 7 >= 2 => 0,
         4 if op & 0xFF80 == 0x4C00 => 4, // MULx.L, DIVx.L (as the reference has them)
         4 if op & 0xFB80 == 0x4880 && mode >= 2 => 0, // MOVEM
+        // NEGX, CLR, NEG, NOT and TST on such an operand: its accesses only
+        4 if plain
+            && op & 0x00C0 != 0x00C0
+            && matches!(op >> 8 & 0xF, 0x0 | 0x2 | 0x4 | 0x6 | 0xA) =>
+        {
+            0
+        }
         5 if op & 0xF0F8 == 0x50C8 => {
             if taken {
                 4
@@ -47,6 +56,10 @@ fn execution_clocks(op: u16, taken: bool) -> u32 {
         8 if op & 0x00C0 == 0x00C0 => 36,   // DIVU.W, DIVS.W
         0xC if op & 0x00C0 == 0x00C0 => 22, // MULU.W, MULS.W
         0xE if bit_field(op) => 6,
+        // ADDQ and SUBQ to memory
+        5 if plain && op & 0x00C0 != 0x00C0 => 0,
+        // two-operand arithmetic and logic with such an operand, either way round (SUBA, CMPA and ADDA included)
+        0x8 | 0x9 | 0xB..=0xD if plain => 0,
         _ => 2,
     }
 }
@@ -138,5 +151,33 @@ impl Cpu {
         } else {
             self.clocks += 4;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::execution_clocks;
+
+    #[test]
+    fn an_instruction_with_a_memory_operand_costs_its_accesses_only() {
+        // add.w (a4),d1  cmp.w (a4)+,d2  cmpa.l (a4),a0  tst.l (a4)  clr.w (a4)  not.w (a4)  add.w d1,(a4)  addq.w #1,(a4)
+        for op in [
+            0xD254, 0xB45C, 0xB1D4, 0x4A94, 0x4254, 0x4654, 0xD354, 0x5254,
+        ] {
+            assert_eq!(execution_clocks(op, false), 0, "{op:04X}");
+        }
+    }
+
+    #[test]
+    fn register_operands_and_the_slow_instructions_keep_their_cost() {
+        // cmp.w d3,d2  add.w d3,d1  tst.w d0
+        for op in [0xB443, 0xD243, 0x4A40] {
+            assert_eq!(execution_clocks(op, false), 2, "{op:04X}");
+        }
+        assert_eq!(execution_clocks(0x80D4, false), 36); // divu.w (a4),d0
+        assert_eq!(execution_clocks(0xC0D4, false), 22); // mulu.w (a4),d0
+        assert_eq!(execution_clocks(0x41EC, false), 2); // lea 2(a4),a0
+        assert_eq!(execution_clocks(0xD26C, false), 2); // add.w 2(a4),d1
+        assert_eq!(execution_clocks(0x51C8, true), 4); // dbf d0
     }
 }
