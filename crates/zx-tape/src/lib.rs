@@ -962,6 +962,10 @@ pub fn parse_wav(bytes: &[u8]) -> Result<Tape, Error> {
     })
 }
 
+/// The most the pulses of a `.csw` may inflate to: over an hour of a fast loader's 8,000 pulses a second, and low enough
+/// that a small file made to inflate a thousandfold cannot use up the computer's memory.
+const MAX_CSW_PULSE_BYTES: usize = 32 << 20;
+
 /// Parses a `.csw` (Compressed Square Wave) file -- a literal sampled
 /// waveform: a real recording of the tape's own EAR-line pulses, encoded
 /// as one byte per pulse (its duration, in samples at the file's own
@@ -1023,15 +1027,19 @@ pub fn parse_csw(bytes: &[u8]) -> Result<Tape, Error> {
         return Err(Error::TruncatedBlock);
     }
 
-    let compressed = read_slice_checked(bytes, pulse_data_start, bytes.len() - pulse_data_start)?;
+    let compressed = bytes.get(pulse_data_start..).ok_or(Error::TruncatedBlock)?;
     let pulse_bytes: std::borrow::Cow<[u8]> = match compression_type {
         1 => std::borrow::Cow::Borrowed(compressed),
         2 => {
             use std::io::Read;
             let mut out = Vec::new();
             flate2::read::ZlibDecoder::new(compressed)
+                .take(MAX_CSW_PULSE_BYTES as u64 + 1)
                 .read_to_end(&mut out)
                 .map_err(|_| Error::CswInflateFailed)?;
+            if out.len() > MAX_CSW_PULSE_BYTES {
+                return Err(Error::CswInflateFailed);
+            }
             std::borrow::Cow::Owned(out)
         }
         other => return Err(Error::UnsupportedCswCompression(other)),
@@ -2935,6 +2943,29 @@ mod tests {
         parse_csw_v1_decodes_the_extended_duration_escape_byte();
         parse_csw_v2_rle_decodes_pulses();
         parse_csw_v2_z_rle_inflates_zlib_compressed_pulses();
+    }
+
+    #[test]
+    fn a_csw_header_cut_short_is_an_error_at_every_length() {
+        for whole in [csw_v1_header(44100, 1, 0), csw_v2_header(44100, 1, 0)] {
+            for len in 0..whole.len() {
+                assert!(parse_csw(&whole[..len]).is_err(), "{len}");
+            }
+            assert!(parse_csw(&whole).is_ok(), "the whole header, no pulses");
+        }
+    }
+
+    #[test]
+    fn csw_pulses_that_inflate_without_end_are_refused() {
+        use std::io::Write;
+        let mut encoder =
+            flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder
+            .write_all(&vec![1; MAX_CSW_PULSE_BYTES + 1])
+            .unwrap();
+        let mut bytes = csw_v2_header(44100, 2, 0x00);
+        bytes.extend_from_slice(&encoder.finish().unwrap());
+        assert_eq!(parse_csw(&bytes), Err(Error::CswInflateFailed));
     }
 
     fn parse_csw_rejects_an_unsupported_major_version() {
