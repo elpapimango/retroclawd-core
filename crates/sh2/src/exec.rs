@@ -176,6 +176,8 @@ impl Cpu {
         let old_q = self.q;
         let (rn, rm) = (self.r[n], self.r[m]);
         let shifted = rn << 1 | u32::from(self.t_bit);
+        // with one register for both, the divisor is read after the shift
+        let rm = if n == m { shifted } else { rm };
         let (v, carry) = if old_q == self.m {
             shifted.overflowing_sub(rm)
         } else {
