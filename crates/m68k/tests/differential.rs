@@ -191,10 +191,6 @@ fn run_case(rng: &mut Rng) -> Option<String> {
     let mut ob = OldBus(mem.clone());
     old.step(&mut ob);
 
-    // divide by zero stacks a PC the older core takes from one SingleStepTests case: skip
-    if old.pc >= HANDLER + 5 * 0x10 && old.pc < HANDLER + 5 * 0x10 + 0x10 {
-        return None;
-    }
     // an address error is the old core's frame: skip
     if old.pc >= HANDLER + 3 * 0x10 && old.pc < HANDLER + 3 * 0x10 + 0x10 {
         return None;
