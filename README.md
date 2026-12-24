@@ -21,7 +21,10 @@ Every crate is published on crates.io as `rc-<name>` and imported under its shor
 - The suites are fetched, never committed: `scripts/fetch_singlesteptests.sh 65816 <folder>` (or `spc700`), then
   `RC_SST_65816=<folder> cargo test --release -p rc-w65c816 --test singlestep`.
 
-The FPU, PMMU, SA-1 and Super FX semantics (and the SA-1's bus wait clocks) are `[H?]`: written from documentation, with no reference to compare them with.
+The FPU and PMMU semantics are `[H?]`: written from documentation, with no reference to compare them with.
+`rc-gsu` and `rc-sa1` are what retroclawd's SNES runs: since 0.2.0 its own code, written from Fullsnes and compared with bsnes as a black box. What
+the chip draws is equal in 58 Super FX test ROMs once each has finished; a cartridge that shows the SA-1's arithmetic, bit reader, DMA, bitmap view and
+character conversions gives the same picture. Neither models bus conflicts with the SNES.
 
 ## Speed
 

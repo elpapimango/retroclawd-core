@@ -22,7 +22,7 @@ cargo run --release -p cpu-bench -- --only m68k/68020 # rows whose core/variant/
   `memory`). So: believe a change of 10 % or more only if it shows again in a second `--compare`, and in more than one
   program of that core.
 * `x real` is emulated clocks against the real chip's clock: Z80 4 MHz, 6502 0.985 MHz, HuC6280 7.16 MHz, SPC700
-  1.024 MHz, 65C816 3.58 MHz, 68000 7.09 MHz, 68020 14.19 MHz. `-` where the core counts no clocks or only estimates them.
+  1.024 MHz, 65C816 3.58 MHz, GSU 21.48 MHz, 68000 7.09 MHz, 68020 14.19 MHz. `-` where the core counts no clocks or only estimates them.
 
 ## Profiling
 
@@ -53,6 +53,7 @@ The rest is Windows (starting the fifteen processes) and the benchmark's own loo
 ## Reference table
 
 2026-12-08, AMD Ryzen 9 5900HX, Windows 11, rustc 1.100.0, web browser running.
+The `gsu` rows are of 2026-12-24: 0.2.0 counts clocks and has the code cache, which 0.1.0 (150 to 170 MIPS) did not.
 
 ```
 core     variant       program     MIPS  ns/instr   x real   spread
@@ -101,9 +102,9 @@ mc68000                memory      64.7     15.45    100.4    51.9%
 mc68000                branch      55.5     18.02     61.3    41.3%
 mc68000                call        42.7     23.44     77.9    39.1%
 mc68000                mixed       58.3     17.14     71.6    51.4%
-gsu                    alu        157.0      6.37        -    46.8%
-gsu                    memory     153.3      6.52        -    38.0%
-gsu                    branch     167.9      5.96        -    38.0%
-gsu                    call       155.8      6.42        -    42.4%
-gsu                    mixed      158.0      6.33        -    38.5%
+gsu                    alu         80.1     12.49     31.3    87.2%
+gsu                    memory      84.6     11.82     25.4    87.3%
+gsu                    branch      90.7     11.02     24.4    74.7%
+gsu                    call        82.2     12.16     26.2    79.6%
+gsu                    mixed       91.4     10.94     25.9    67.4%
 ```

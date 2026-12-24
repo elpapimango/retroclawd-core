@@ -1,23 +1,15 @@
-//! The Super FX (GSU) over 64 KiB: code at `$8000`, its RAM instructions below. Count at `$0000-$0003`, result at `$0008`.
-//! It counts no clocks. Every branch target has a `NOP` before it and every return lands in `NOP`s, so the programs do not
+//! The Super FX (GSU) at 21 MHz: code in the ROM at `$8000`, its RAM instructions below. Count at `$0000-$0003`, result at
+//! `$0008`. The programs do not use the code cache, so every fetch is a slow one. Every branch target has a `NOP` before it and every return lands in `NOP`s, so the programs do not
 //! depend on which byte exactly a relative branch or `LINK` is measured from.
 
 use super::Flat;
 use crate::{Case, Probe, Subject};
-use ::gsu::{Gsu, GsuBus};
+use ::gsu::{Gsu, Mem};
 
 const START: u16 = 0x8000;
 const NOP: u8 = 0x01;
-
-impl GsuBus for Flat {
-    fn read(&mut self, addr: u32) -> u8 {
-        self.0.0[addr as usize & 0xFFFF]
-    }
-
-    fn write(&mut self, addr: u32, value: u8) {
-        self.0.0[addr as usize & 0xFFFF] = value;
-    }
-}
+/// The SNES's master clock, which the chip counts in.
+const CLOCK_HZ: u64 = 21_477_272;
 
 /// Program bytes being put together at `START`.
 #[derive(Default)]
@@ -197,15 +189,17 @@ fn image(program: &str) -> Vec<u8> {
 
 struct Core {
     gsu: Gsu,
+    rom: Vec<u8>,
     ram: Flat,
 }
 
 impl Subject for Core {
     fn run(&mut self, n: u64) -> u64 {
-        for _ in 0..n {
-            self.gsu.step(&mut self.ram);
-        }
-        0
+        let mut mem = Mem {
+            rom: &self.rom,
+            ram: &mut self.ram.0.0,
+        };
+        (0..n).map(|_| u64::from(self.gsu.step(&mut mem))).sum()
     }
 
     fn probe(&self) -> Probe {
@@ -223,14 +217,16 @@ impl Subject for Core {
 }
 
 fn load(program: &str) -> Box<dyn Subject> {
-    let ram = Flat::new(START, &image(program), 0x1000);
-    let mut core = Core {
-        gsu: Gsu::new(),
-        ram,
-    };
-    core.gsu.r[15] = START;
-    core.gsu.start(&mut core.ram);
-    Box::new(core)
+    let mut gsu = Gsu::default();
+    gsu.write(0x3039, 1); // 21 MHz
+    gsu.write(0x303A, 0x18); // the ROM and the RAM are the chip's
+    gsu.write(0x301E, START as u8);
+    gsu.write(0x301F, (START >> 8) as u8);
+    Box::new(Core {
+        gsu,
+        rom: image(program),
+        ram: Flat::new(START, &[], 0x1000),
+    })
 }
 
 pub(crate) fn cases() -> Vec<Case> {
@@ -238,7 +234,7 @@ pub(crate) fn cases() -> Vec<Case> {
         core: "gsu",
         variant: "",
         program,
-        clock_hz: None,
+        clock_hz: Some(CLOCK_HZ),
         // R15 runs one or two bytes ahead of the instruction
         code: u32::from(START)..u32::from(START) + image(program).len() as u32 + 2,
         expected,
