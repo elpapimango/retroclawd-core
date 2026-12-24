@@ -199,6 +199,9 @@ pub enum Error {
         tag: u16,
         bits: u16,
     },
+    /// The file describes far more pulses than one of its size can hold: a few bytes of it each stand for thousands of
+    /// pulses, over and over (empty blocks, pure tones, repeats).
+    TooManyPulses,
 }
 
 impl std::fmt::Display for Error {
@@ -249,6 +252,12 @@ impl std::fmt::Display for Error {
             Error::VocEndlessRepeat => {
                 write!(f, ".voc endless repeat (count=0xFFFF) not supported")
             }
+            Error::TooManyPulses => {
+                write!(
+                    f,
+                    "tape file describes far more pulses than its size can hold"
+                )
+            }
         }
     }
 }
@@ -274,6 +283,29 @@ const BIT1_PULSE: u32 = 1710;
 /// loader a clear silence between one block's data and the next pilot
 /// tone.
 const DEFAULT_PAUSE_CYCLES: u32 = 3_546_900; // 1000ms
+
+/// Pulses a file may add on top of [`PULSES_PER_BYTE`]: pilot tones, pure tones and repeats. That is about 2,000 of the
+/// longest standard pilot tones; a program needs two to ten.
+const EXTRA_PULSES: usize = 16 << 20;
+
+/// Two pulses for each of a byte's eight bits.
+const PULSES_PER_BYTE: usize = 16;
+
+/// The most pulses a tape file of `file_len` bytes may hold. A few bytes can stand for tens of thousands of pulses, so
+/// without a limit a file of 200 KB fills the memory. The limit grows with the file: no real tape comes near it.
+fn pulse_limit(file_len: usize) -> usize {
+    file_len
+        .saturating_mul(PULSES_PER_BYTE)
+        .saturating_add(EXTRA_PULSES)
+}
+
+/// `Err` when `more` further pulses would pass `limit`.
+fn check_pulses(events: &[Event], more: usize, limit: usize) -> Result<(), Error> {
+    if events.len().saturating_add(more) > limit {
+        return Err(Error::TooManyPulses);
+    }
+    Ok(())
+}
 
 fn read_u16_checked(bytes: &[u8], pos: usize) -> Result<u16, Error> {
     let slice = bytes.get(pos..pos + 2).ok_or(Error::TruncatedBlock)?;
@@ -478,8 +510,10 @@ fn push_standard_block(
 /// (`.tap` itself stores no pulse timing -- that's the whole point of the
 /// format, it's *always* the standard protocol). `len` counts `data`'s
 /// own bytes (flag byte + payload + checksum together), not including
-/// the 2-byte length prefix itself.
+/// the 2-byte length prefix itself. A block of no bytes has no flag byte
+/// for the ROM to load by, so it is skipped: it makes no sound.
 pub fn parse_tap(bytes: &[u8]) -> Result<Tape, Error> {
+    let limit = pulse_limit(bytes.len());
     let mut events = Vec::new();
     let mut blocks = Vec::new();
     let mut block_starts = Vec::new();
@@ -491,6 +525,10 @@ pub fn parse_tap(bytes: &[u8]) -> Result<Tape, Error> {
         pos += 2;
         let data = read_slice_checked(bytes, pos, len)?;
         pos += len;
+        if data.is_empty() {
+            continue;
+        }
+        check_pulses(&events, 0, limit)?;
         push_standard_block(
             &mut events,
             &mut blocks,
@@ -550,6 +588,7 @@ pub fn parse_tzx(bytes: &[u8]) -> Result<Tape, Error> {
         return Err(Error::NotATzxFile);
     }
 
+    let limit = pulse_limit(bytes.len());
     let mut events = Vec::new();
     let mut blocks = Vec::new();
     let mut block_starts = Vec::new();
@@ -557,6 +596,8 @@ pub fn parse_tzx(bytes: &[u8]) -> Result<Tape, Error> {
     let mut level = false;
     let mut pos = TZX_SIGNATURE.len() + 2; // skip signature + major/minor version bytes
     while pos < bytes.len() {
+        // One block adds at most 65,535 pulses on top of those of its own bytes, so a check per block is enough.
+        check_pulses(&events, 0, limit)?;
         let id = bytes[pos];
         pos += 1;
 
@@ -745,6 +786,7 @@ pub fn parse_pzx(bytes: &[u8]) -> Result<Tape, Error> {
         return Err(Error::NotAPzxFile);
     }
 
+    let limit = pulse_limit(bytes.len());
     let mut events = Vec::new();
     let mut pos = 0;
 
@@ -757,8 +799,8 @@ pub fn parse_pzx(bytes: &[u8]) -> Result<Tape, Error> {
 
         match tag {
             PZXT => {} // header/version/info -- nothing this crate needs.
-            PULS => push_pzx_puls(&mut events, data)?,
-            DATA => push_pzx_data(&mut events, data)?,
+            PULS => push_pzx_puls(&mut events, data, limit)?,
+            DATA => push_pzx_data(&mut events, data, limit)?,
             PAUS => {
                 let raw = read_u32_checked(data, 0)?;
                 events.push(Event::Pulse(Pulse {
@@ -1114,6 +1156,7 @@ pub fn parse_voc(bytes: &[u8]) -> Result<Tape, Error> {
     }
 
     // Parse blocks starting at data_offset
+    let limit = pulse_limit(bytes.len());
     let mut events = Vec::new();
     let mut pos = data_offset;
     let mut level = false; // Start at low level, will toggle on first pulse
@@ -1262,6 +1305,13 @@ pub fn parse_voc(bytes: &[u8]) -> Result<Tape, Error> {
                     let end_event_pos = events.len();
                     let repeated_block =
                         events[repeat_region.start_event_pos..end_event_pos].to_vec();
+                    check_pulses(
+                        &events,
+                        repeated_block
+                            .len()
+                            .saturating_mul(usize::from(repeat_region.count)),
+                        limit,
+                    )?;
 
                     for _ in 0..repeat_region.count {
                         events.extend_from_slice(&repeated_block);
@@ -1527,7 +1577,7 @@ pub fn write_voc(tape: &Tape, sample_rate: u32) -> Result<Vec<u8>, WriteVocError
 /// whatever any earlier block left off at -- a zero-duration leading pulse
 /// is how a real encoder flips this to high when needed, and `Event::
 /// Pulse`'s own explicit `level` field already supports that directly).
-fn push_pzx_puls(events: &mut Vec<Event>, data: &[u8]) -> Result<(), Error> {
+fn push_pzx_puls(events: &mut Vec<Event>, data: &[u8], limit: usize) -> Result<(), Error> {
     let mut level = false;
     let mut pos = 0;
     while pos < data.len() {
@@ -1545,6 +1595,7 @@ fn push_pzx_puls(events: &mut Vec<Event>, data: &[u8]) -> Result<(), Error> {
             duration |= read_u16_checked(data, pos)? as u32;
             pos += 2;
         }
+        check_pulses(events, count as usize, limit)?;
         for _ in 0..count {
             events.push(Event::Pulse(Pulse {
                 cycles: duration,
@@ -1560,7 +1611,7 @@ fn push_pzx_puls(events: &mut Vec<Event>, data: &[u8]) -> Result<(), Error> {
 /// layout (`CREDITS.md`). Unlike `PULS`, the initial level here is
 /// explicit (bit 31 of `count`), and stays continuous (never resets)
 /// across every bit of the block plus its own trailing tail pulse.
-fn push_pzx_data(events: &mut Vec<Event>, data: &[u8]) -> Result<(), Error> {
+fn push_pzx_data(events: &mut Vec<Event>, data: &[u8], limit: usize) -> Result<(), Error> {
     let raw_count = read_u32_checked(data, 0)?;
     let bit_count = raw_count & 0x7FFF_FFFF;
     let mut level = raw_count & 0x8000_0000 != 0;
@@ -1585,6 +1636,7 @@ fn push_pzx_data(events: &mut Vec<Event>, data: &[u8]) -> Result<(), Error> {
         let byte = data_bytes[(bit_index / 8) as usize];
         let bit = (byte >> (7 - (bit_index % 8))) & 1;
         let sequence = if bit == 0 { &s0 } else { &s1 };
+        check_pulses(events, sequence.len(), limit)?;
         for &cycles in sequence {
             events.push(Event::Pulse(Pulse { cycles, level }));
             level = !level;
@@ -2943,6 +2995,69 @@ mod tests {
         parse_csw_v1_decodes_the_extended_duration_escape_byte();
         parse_csw_v2_rle_decodes_pulses();
         parse_csw_v2_z_rle_inflates_zlib_compressed_pulses();
+    }
+
+    #[test]
+    fn empty_tap_blocks_are_skipped() {
+        let block = [0x13, 0x00].into_iter().chain([0u8; 19]);
+        let plain: Vec<u8> = block.clone().collect();
+        let padded: Vec<u8> = [0, 0]
+            .into_iter()
+            .chain(block)
+            .chain([0; 200_000])
+            .collect();
+        assert_eq!(parse_tap(&padded), parse_tap(&plain));
+    }
+
+    #[test]
+    fn a_file_with_far_more_pulses_than_its_size_can_hold_is_refused() {
+        // one-byte blocks, each with a whole pilot tone
+        let tap = [1, 0, 0].repeat(20_000);
+        assert_eq!(parse_tap(&tap), Err(Error::TooManyPulses));
+
+        // pure tones of 65,535 pulses
+        let mut tzx = b"ZXTape!\x1a\x01\x14".to_vec();
+        tzx.extend([0x12, 0x78, 0x08, 0xFF, 0xFF].repeat(20_000));
+        assert_eq!(parse_tzx(&tzx), Err(Error::TooManyPulses));
+
+        let pzx = |tag: &[u8; 4], body: &[u8]| {
+            let mut file = b"PZXT\0\0\0\0".to_vec();
+            file.extend(tag);
+            file.extend((body.len() as u32).to_le_bytes());
+            file.extend(body);
+            parse_pzx(&file)
+        };
+        // PULS: 32,767 pulses in four bytes, many times in one block
+        assert_eq!(
+            pzx(b"PULS", &[0xFF, 0xFF, 0x78, 0x08].repeat(20_000)),
+            Err(Error::TooManyPulses)
+        );
+        // DATA: 255 pulses for every bit
+        let mut data = (20_000u32 * 8).to_le_bytes().to_vec();
+        data.extend([0, 0, 255, 255]);
+        data.extend([1, 0].repeat(510));
+        data.extend([0; 20_000]);
+        assert_eq!(pzx(b"DATA", &data), Err(Error::TooManyPulses));
+
+        // VOC: repeats inside repeats
+        let mut voc = b"Creative Voice File\x1A\x1A\0\x0A\x01\x2A\x11".to_vec();
+        voc.extend([6, 0xFE, 0xFF].repeat(3));
+        voc.extend([3, 0xFF, 0, 0xD3]);
+        voc.extend([7; 3]);
+        assert_eq!(parse_voc(&voc), Err(Error::TooManyPulses));
+    }
+
+    #[test]
+    fn a_large_tape_of_many_programs_still_loads() {
+        // 400 programs of a header and 12 KB: 4.8 MB
+        let mut tap = Vec::new();
+        for _ in 0..400 {
+            tap.extend([0x13, 0x00]);
+            tap.extend([0; 19]);
+            tap.extend(12_002u16.to_le_bytes());
+            tap.extend([0xFF; 12_002]);
+        }
+        assert_eq!(parse_tap(&tap).unwrap().standard_block_count(), 800);
     }
 
     #[test]
