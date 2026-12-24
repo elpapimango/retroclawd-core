@@ -1,6 +1,6 @@
 [package]
 name = "rc-sa1"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/elpapimango/retroclawd-core"
@@ -11,4 +11,5 @@ description = "SA-1 coprocessor for the Super Nintendo: a second 65C816 with the
 name = "sa1"
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 w65c816 = { package = "rc-w65c816", version = "0.1", path = "../w65c816" }
