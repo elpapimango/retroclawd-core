@@ -342,6 +342,8 @@ fn the_cache_answers_after_the_first_access_and_cache_through_does_not() {
     );
     assert_eq!(c.r[1], 5);
     assert_eq!(c.peek_cached(0x4003), Some(5));
+    assert_eq!(c.peek_cached(0x2000_4003), None, "the bus knows");
+    assert_eq!(c.peek_cached(0xFFFF_FE92), Some(1), "CCR");
     c.step(&mut r);
     assert_eq!(c.r[1], 6);
 }
@@ -470,6 +472,63 @@ fn a_saved_state_goes_on_the_same_way_and_damage_does_not_panic() {
             for _ in 0..20 {
                 d.step(&mut r);
             }
+        }
+    }
+}
+
+/// A machine that lets the CPU go through delay loops at once.
+struct Alone(Ram);
+
+impl Bus for Alone {
+    fn read(&mut self, addr: u32, size: Size, now: u64) -> (u32, u64) {
+        self.0.read(addr, size, now)
+    }
+    fn write(&mut self, addr: u32, size: Size, value: u32, now: u64) -> u64 {
+        self.0.write(addr, size, value, now)
+    }
+    fn alone_until(&mut self) -> u64 {
+        5000
+    }
+}
+
+#[test]
+fn a_delay_loop_taken_at_once_ends_like_one_that_is_run() {
+    // mov.b r0,@r4 (the cache on); [nop;] dt r1; bf loop; add #1,r2; bra self; nop
+    for (count, pad) in [
+        (1u32, 0),
+        (2, 0),
+        (700, 0),
+        (700, 1),
+        (700, 2),
+        (90_000, 1),
+        (0, 0),
+    ] {
+        let mut code = vec![0x2400];
+        code.extend(vec![0x0009; pad]);
+        code.extend([0x4110, 0x8BFD - pad as u16, 0x7201, 0xAFFE, 0x0009]);
+        let start = || {
+            let (mut c, r) = machine(&code);
+            (c.r[0], c.r[1], c.r[4]) = (1, count, 0xFFFF_FE92);
+            (c, r)
+        };
+        let ((mut a, mut plain), (mut b, ram)) = (start(), start());
+        let mut quick = Alone(ram);
+        for until in [5000, 6000] {
+            a.run_until(&mut plain, until);
+            b.run_until(&mut quick, until);
+            // the step at once may stop at another instruction of the loop: both go on to its start
+            for _ in 0..8 {
+                if a.t < b.t {
+                    a.step(&mut plain);
+                } else if b.t < a.t {
+                    b.step(&mut quick);
+                }
+            }
+            assert_eq!(
+                (a.t, a.pc, a.r, a.sr()),
+                (b.t, b.pc, b.r, b.sr()),
+                "{count} {pad} {until}"
+            );
         }
     }
 }

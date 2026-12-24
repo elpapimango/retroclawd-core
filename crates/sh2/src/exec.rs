@@ -104,6 +104,37 @@ impl Cpu {
         }
     }
 
+    /// `DT Rn; BF` with nothing but NOPs between only lets time go by: as many turns as fit before the machine next needs
+    /// this CPU are taken at once. `words` before the branch make the loop.
+    fn delay_loop(&mut self, bus: &mut impl Bus, target: u32, words: u32) {
+        let until = bus.alone_until();
+        if until <= self.t || !self.is_quiet() || target >> 29 != 0 {
+            return;
+        }
+        let mut counter = None;
+        for i in 0..=words {
+            let addr = target + 2 * i;
+            // all of it has to come from the cache, or the fetches would be seen outside
+            let Some(long) = self.cache.peek(addr) else {
+                return;
+            };
+            let op = (long >> (if addr & 2 == 0 { 16 } else { 0 })) as u16;
+            match op {
+                _ if i == words => {}
+                0x0009 => {}
+                _ if op & 0xF0FF == 0x4010 && counter.is_none() => counter = Some(n(op)),
+                _ => return,
+            }
+        }
+        if let Some(r) = counter {
+            // one cycle for each instruction and two more for the branch
+            let turn = u64::from(words) + 3;
+            let turns = u64::from(self.r[r].wrapping_sub(1)).min((until - self.t) / turn);
+            self.r[r] = self.r[r].wrapping_sub(turns as u32);
+            self.t += turns * turn;
+        }
+    }
+
     fn load(&mut self, bus: &mut impl Bus, addr: u32, size: Size, reg: usize) {
         let v = self.read(bus, addr, size);
         self.r[reg] = match size {
@@ -569,6 +600,9 @@ impl Cpu {
                     if c & 4 == 0 {
                         self.t += 2;
                         self.go(target);
+                        if (0xFB..=0xFD).contains(&byte) && c == 0xB {
+                            self.delay_loop(bus, target, 0xFE - byte);
+                        }
                     } else {
                         self.branch(bus, target, 1);
                     }

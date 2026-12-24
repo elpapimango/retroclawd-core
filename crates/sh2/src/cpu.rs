@@ -56,6 +56,17 @@ pub trait Bus {
         0
     }
 
+    /// `run_until` ends after this instruction: the machine has something else to do first.
+    fn yields(&mut self) -> bool {
+        false
+    }
+
+    /// The clock up to which the CPU cannot be interrupted and may run by itself as long as it keeps off the bus: it goes
+    /// through delay loops in one step. 0: every turn of them is run.
+    fn alone_until(&mut self) -> u64 {
+        0
+    }
+
     /// Whether the DMA request pin of the channel asks for a transfer.
     fn dreq(&mut self, _channel: usize, _now: u64) -> bool {
         false
@@ -120,6 +131,9 @@ pub struct Cpu {
     next_event: u64,
     dma_on: bool,
     dma_t: u64,
+    /// Goes up with everything the CPU does that a loop of plain reads does not: writes, accesses to its own peripherals, DMA
+    /// and exceptions. A machine can tell by it that the CPU only waits.
+    pub changes: u32,
 }
 
 impl Cpu {
@@ -154,6 +168,7 @@ impl Cpu {
             next_event: NEVER,
             dma_on: false,
             dma_t: 0,
+            changes: 0,
         }
     }
 
@@ -192,14 +207,22 @@ impl Cpu {
         self.sleeping = false;
     }
 
-    /// What the CPU would find at `addr` without asking the outside: its cache, if the line is there.
+    /// The byte the CPU would see at `addr` without asking the bus, and no side effects: a line of the cache, the cache's data
+    /// array, a register on the chip. `None` where the bus answers.
     pub fn peek_cached(&self, addr: u32) -> Option<u8> {
-        if addr >> 29 != 0 {
-            return None;
+        let byte = |v: u32| v.to_be_bytes()[(addr & 3) as usize];
+        match addr >> 29 {
+            0 => self.cache.peek(addr).map(byte),
+            1 => None,
+            3 => Some(byte(self.cache.read_address_array(addr))),
+            6 => Some(byte(self.cache.read_data_array(addr))),
+            7 if addr == 0xFFFF_FE92 => Some(self.cache.ccr),
+            7 if addr >= 0xFFFF_FF00 => {
+                Some(byte(self.onchip.clone().read_long(addr & !3, self.t)))
+            }
+            7 if addr >= 0xFFFF_FE00 => Some(self.onchip.clone().read_byte(addr, self.t)),
+            _ => Some(0),
         }
-        self.cache
-            .peek(addr)
-            .map(|v| v.to_be_bytes()[(addr & 3) as usize])
     }
 
     /// Changes the byte in the cache, if its line is there, after a debugger changed the memory behind it.
@@ -210,6 +233,11 @@ impl Cpu {
             0xFF << Size::Byte.shift(addr),
         );
         self.fetch_addr = NO_FETCH;
+    }
+
+    /// Whether nothing inside the chip can break into what the CPU does: no DMA is on and no timer will interrupt.
+    pub fn is_quiet(&self) -> bool {
+        !self.dma_on && self.next_event == NEVER
     }
 
     /// Whether a saved state holds together: no clock in it lies far from the CPU's own.
@@ -255,6 +283,7 @@ impl Cpu {
 
     /// The write goes on by itself once the bus is free for it.
     fn ext_write(&mut self, bus: &mut impl Bus, addr: u32, size: Size, value: u32) {
+        self.changes = self.changes.wrapping_add(1);
         self.acquire(bus);
         self.ext_free = bus.write(addr & 0x1FFF_FFFF, size, value & size.mask(), self.t);
     }
@@ -328,6 +357,7 @@ impl Cpu {
     }
 
     fn read_onchip(&mut self, addr: u32, size: Size) -> u32 {
+        self.changes = self.changes.wrapping_add(1);
         self.t = self.t.max(self.onchip.wait_until(addr)) + OnChip::access_clocks(addr) - 1;
         let v = self.peripheral_read(addr, size);
         self.refresh();
@@ -346,6 +376,7 @@ impl Cpu {
     }
 
     fn write_onchip(&mut self, addr: u32, size: Size, value: u32) {
+        self.changes = self.changes.wrapping_add(1);
         self.t = self.t.max(self.onchip.wait_until(addr)) + OnChip::access_clocks(addr) - 1;
         self.peripheral_write(addr, size, value);
     }
@@ -417,6 +448,7 @@ impl Cpu {
     }
 
     fn dma_unit(&mut self, bus: &mut impl Bus, ch: usize, start: u64) {
+        self.changes = self.changes.wrapping_add(1);
         let c = self.onchip.dma[ch];
         let code = c.chcr >> 10 & 3;
         let (size, step) = match code {
@@ -606,6 +638,9 @@ impl Cpu {
             if self.sleeping {
                 let poll = if self.dma_on { self.t + 16 } else { NEVER };
                 self.t = self.t.max(until.min(self.next_event).min(poll));
+            }
+            if bus.yields() {
+                return;
             }
         }
     }

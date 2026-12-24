@@ -572,8 +572,7 @@ impl OnChip {
                 let low = v as u8;
                 match v >> 8 {
                     0xA5 => {
-                        let keep =
-                            self.wdt.csr & WDT_OVF != 0 && !(self.wdt.seen && low & WDT_OVF == 0);
+                        let keep = self.wdt.csr & WDT_OVF != 0 && low & WDT_OVF != 0;
                         self.wdt.seen &= keep;
                         self.wdt.csr = low & 0x67 | 0x18 | u8::from(keep) << 7;
                         if low & WDT_ON == 0 {

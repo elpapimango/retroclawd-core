@@ -48,12 +48,9 @@ pub(crate) struct Cache {
 
 /// Table 8.3: the way was used last.
 fn touched(lru: u8, way: usize) -> u8 {
-    match way {
-        0 => lru & 0b00_0111,
-        1 => (lru | 0b10_0000) & 0b11_1001,
-        2 => (lru | 0b01_0100) & 0b11_1110,
-        _ => lru | 0b00_1011,
-    }
+    const SET: [u8; 4] = [0, 0b10_0000, 0b01_0100, 0b00_1011];
+    const KEEP: [u8; 4] = [0b00_0111, 0b11_1001, 0b11_1110, 0b11_1111];
+    (lru | SET[way & 3]) & KEEP[way & 3]
 }
 
 /// Table 8.4: the way to replace.
@@ -99,7 +96,15 @@ impl Cache {
     #[inline]
     fn find(&self, addr: u32) -> Option<usize> {
         let tag = addr & TAG | VALID;
-        self.tags[Self::entry(addr)].iter().position(|&t| t == tag)
+        let tags = &self.tags[Self::entry(addr)];
+        // no branches: which way holds the line is as good as random
+        let is = |w: usize| usize::from(tags[w] == tag);
+        let way = is(1) | (is(2) << 1) | (is(3) * 3);
+        if tags[way] == tag {
+            return Some(way);
+        }
+        // the same line in two ways, which only a program that writes the tags itself can do
+        tags.iter().position(|&t| t == tag)
     }
 
     /// The longword that holds `addr`, if it is in the cache.
