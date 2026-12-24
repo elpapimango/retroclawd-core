@@ -4,6 +4,7 @@ pub mod gsu;
 pub mod huc6280;
 pub mod m68000;
 pub mod mos6502;
+pub mod sh2;
 pub mod spc700;
 pub mod w65c816;
 pub mod z80;

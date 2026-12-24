@@ -60,6 +60,7 @@ pub fn cases() -> Vec<Case> {
         cores::w65c816::cases(),
         cores::m68000::cases(),
         cores::gsu::cases(),
+        cores::sh2::cases(),
     ]
     .into_iter()
     .flatten()

@@ -1,0 +1,17 @@
+[package]
+name = "rc-sh2"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/elpapimango/retroclawd-core"
+readme = "../../README.md"
+description = "Hitachi SH-2 CPU core (SH7604: cache, DMAC, divider, timers, interrupt controller), the Sega 32X processor, with a disassembler"
+
+[lib]
+name = "sh2"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+bincode = { version = "2", features = ["serde"] }
