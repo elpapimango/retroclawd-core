@@ -250,3 +250,12 @@ fn damaged_images_never_panic() {
         }
     }
 }
+
+#[test]
+fn a_hunk_table_with_the_largest_number_is_refused() {
+    let file: Vec<u8> = [amiga::hunk::HUNK_HEADER, 0, u32::MAX, 0, u32::MAX]
+        .iter()
+        .flat_map(|w| w.to_be_bytes())
+        .collect();
+    assert!(Executable::parse(&file).is_err());
+}
