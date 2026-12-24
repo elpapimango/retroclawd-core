@@ -211,13 +211,13 @@ impl Executable {
         let table = r.long()?;
         let first = r.long()?;
         let last = r.long()?;
-        if first != 0 || last < first || last - first + 1 > table.max(1) || last >= 0x10000 {
+        if first != 0 || last >= 0x10000 || last + 1 > table.max(1) {
             return Err(Error::Bad(
                 format!("unsupported hunk table {table} / {first}..{last}"),
                 r.at,
             ));
         }
-        let count = (last - first + 1) as usize;
+        let count = (last + 1) as usize;
         if count * 4 > data.len() - r.at {
             return Err(Error::Truncated(r.at));
         }

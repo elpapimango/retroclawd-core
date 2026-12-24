@@ -116,7 +116,8 @@ pub struct Snapshot {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
-    /// Fewer bytes than the fixed 30-byte v1 header requires.
+    /// Fewer bytes than the header needs: the fixed 30 bytes of v1, or those
+    /// and the additional header of v2/v3.
     TooShort,
     /// The additional-header length field (byte 30-31, v2/v3 only) wasn't
     /// one of the three values the real format ever writes there (23 for
@@ -266,9 +267,16 @@ pub fn parse(bytes: &[u8]) -> Result<Snapshot, Error> {
             None,
         )
     } else {
+        if bytes.len() < V1_HEADER_LEN + 2 {
+            return Err(Error::TooShort);
+        }
         let additional_len = read_u16(bytes, 30);
         if !matches!(additional_len, 23 | 54 | 55) {
             return Err(Error::UnknownAdditionalHeaderLength(additional_len));
+        }
+        let memory_start = 32 + additional_len as usize;
+        if bytes.len() < memory_start {
+            return Err(Error::TooShort);
         }
         cpu.pc = read_u16(bytes, 32);
 
@@ -276,7 +284,6 @@ pub fn parse(bytes: &[u8]) -> Result<Snapshot, Error> {
         let hardware_mode = bytes[34];
         let model = classify_hardware_mode(is_v3, hardware_mode)?;
 
-        let memory_start = 32 + additional_len as usize;
         match model {
             Model::Spectrum48 => (parse_paged_memory_48(&bytes[memory_start..])?, None, None),
             Model::Spectrum128 => {
@@ -693,6 +700,17 @@ mod tests {
         bytes.push(port_state);
         bytes.extend(vec![0u8; additional_len as usize - 4]); // pc(2)+mode(1)+port(1) already written
         bytes
+    }
+
+    #[test]
+    fn a_header_cut_short_is_an_error_at_every_length() {
+        for (additional_len, hardware_mode) in [(23, 0), (54, 4), (55, 4), (55, 7)] {
+            let whole = v2_v3_header(0x8000, 0, additional_len, hardware_mode, 0);
+            for len in 0..whole.len() {
+                assert_eq!(parse(&whole[..len]).err(), Some(Error::TooShort), "{len}");
+            }
+            assert!(parse(&whole).is_ok(), "the whole header, no memory blocks");
+        }
     }
 
     fn parses_v1_registers() {

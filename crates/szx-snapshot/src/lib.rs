@@ -276,6 +276,7 @@ pub fn parse(bytes: &[u8]) -> Result<Snapshot, Error> {
     };
 
     let mut pos = HEADER_LEN;
+    let mut inflate_left = MAX_INFLATED;
     while pos < bytes.len() {
         if bytes.len() - pos < CHUNK_HEADER_LEN {
             return Err(Error::TruncatedChunkHeader);
@@ -296,7 +297,9 @@ pub fn parse(bytes: &[u8]) -> Result<Snapshot, Error> {
         match id {
             b"Z80R" => parse_z80r(&mut snapshot.cpu, data, version)?,
             b"SPCR" => parse_spcr(&mut snapshot, model, data, version)?,
-            b"RAMP" => snapshot.memory.push(parse_ramp(model, data)?),
+            b"RAMP" => snapshot
+                .memory
+                .push(parse_ramp(model, data, &mut inflate_left)?),
             b"AY\0\0" => snapshot.ay = Some(parse_ay(data)?),
             _ => {} // unrecognized block -- safely skipped by its own length
         }
@@ -401,7 +404,12 @@ fn parse_spcr(
 
 const ZXSTRF_COMPRESSED: u16 = 1;
 
-fn parse_ramp(model: Model, data: &[u8]) -> Result<MemoryBlock, Error> {
+/// The most the RAM pages of one file may inflate to, together: far above the 128 KB of the largest machine here, and low
+/// enough that a small file made to inflate a thousandfold cannot use up the computer's memory.
+const MAX_INFLATED: usize = 16 << 20;
+
+/// `inflate_left` is what the file's pages may still inflate to.
+fn parse_ramp(model: Model, data: &[u8], inflate_left: &mut usize) -> Result<MemoryBlock, Error> {
     if data.len() < 3 {
         return Err(Error::RamPageTooShort);
     }
@@ -412,8 +420,12 @@ fn parse_ramp(model: Model, data: &[u8]) -> Result<MemoryBlock, Error> {
     let contents: std::borrow::Cow<[u8]> = if flags & ZXSTRF_COMPRESSED != 0 {
         let mut out = Vec::with_capacity(0x4000);
         flate2::read::ZlibDecoder::new(raw)
+            .take(*inflate_left as u64 + 1)
             .read_to_end(&mut out)
             .map_err(|_| Error::InflateFailed)?;
+        *inflate_left = inflate_left
+            .checked_sub(out.len())
+            .ok_or(Error::InflateFailed)?;
         std::borrow::Cow::Owned(out)
     } else {
         std::borrow::Cow::Borrowed(raw)
@@ -816,6 +828,29 @@ mod tests {
         ramp_chunk_uncompressed_48k_page_maps_to_its_real_address();
         ramp_chunk_128k_page_is_a_direct_bank_index();
         ramp_chunk_decompresses_a_real_zlib_stream();
+    }
+
+    #[test]
+    fn pages_that_inflate_without_end_are_refused() {
+        use std::io::Write;
+        let page = |size: usize| {
+            let mut encoder =
+                flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+            encoder.write_all(&vec![0; size]).unwrap();
+            let mut data = vec![1u8, 0, 0]; // compressed, page 0
+            data.extend(encoder.finish().unwrap());
+            let mut chunk = b"RAMP".to_vec();
+            chunk.extend((data.len() as u32).to_le_bytes());
+            chunk.extend(data);
+            chunk
+        };
+        // one page over the limit, and many that pass it together
+        for (size, count) in [(MAX_INFLATED + 1, 1), (MAX_INFLATED / 4, 5)] {
+            let file = [minimal_header(2), page(size).repeat(count)].concat();
+            assert_eq!(parse(&file).err(), Some(Error::InflateFailed));
+        }
+        let file = [minimal_header(2), page(MAX_INFLATED / 4).repeat(4)].concat();
+        assert!(parse(&file).is_ok(), "exactly the limit");
     }
 
     fn ay_chunk_restores_registers_and_current_selection() {
