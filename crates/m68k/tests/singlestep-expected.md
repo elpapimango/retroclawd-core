@@ -43,6 +43,14 @@ measurement is available here. SUBQ.L to an address register takes 8 too (the sa
 bytes, which a byte-sized shift does not touch (the issue below shows the data). Upstream issue: <https://github.com/SingleStepTests/680x0/issues/4>. Listed by name in
 `BAD_UPSTREAM`.
 
+## Divide by zero (1 case)
+
+`80ef [DIVU (d16, A7), D0] 5745` is the only case in the suite whose divisor is 0. It stacks `$0C00`, the address of the instruction;
+UM 6.3.5 says the next instruction's, and so do Genesis Plus GX, PicoDrive, BlastEm, clownmdemu and MAME (probe `p51_div_zero` in
+retroclawd's `machines/sega/scenarios/probes`, 2026-12-24: distances 2, 4, 4 and 2 for instructions of that length). After Burner
+Complete for the Sega 32X divides by zero in its attract mode with a handler that is a bare `RTE`: with any other address it hangs.
+The flags (N, Z, V and C cleared) are the case's.
+
 ## Bus transactions (Phase 3, 2026-10-22)
 
 The suite compares the bus transactions too: the accesses with their function codes, sizes and order, and the internal

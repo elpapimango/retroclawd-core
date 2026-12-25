@@ -234,6 +234,24 @@ fn illegal_word_takes_vector_4_stacking_its_address() {
 }
 
 #[test]
+fn a_divide_by_zero_stacks_the_next_instruction() {
+    // DIVS D6,D0; DIVU #0,D0; DIVU 2(A0),D0
+    for program in [
+        &[0x81C6u16, 0x4E71][..],
+        &[0x80FC, 0, 0x4E71],
+        &[0x80E8, 2, 0x4E71],
+    ] {
+        let (mut cpu, mut bus) = boot(program);
+        cpu.a[0] = 0x4000;
+        cpu.d[0] = 0x1_2345;
+        cpu.step(&mut bus);
+        assert_eq!(cpu.pc, 0x8000 + 5 * 4);
+        let next = START + 2 * (program.len() as u32 - 1);
+        assert_eq!(bus.long(SSP - 4), next, "{program:X?}");
+    }
+}
+
+#[test]
 fn line_a_takes_vector_10_and_line_f_vector_11() {
     let (mut cpu, mut bus) = boot(&[0xA123]);
     cpu.step(&mut bus);

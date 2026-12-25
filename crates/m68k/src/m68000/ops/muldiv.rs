@@ -101,10 +101,9 @@ impl<T: Timing> Cpu<T> {
         let dn = ((op >> 9) & 7) as usize;
         let dividend = self.d[dn];
         if s == 0 {
-            // SingleStepTests (one case, DIVU (d16,A7)): N, Z, V, C cleared and the stacked PC two bytes before
-            // the PC register; UM 6.3.5 says the next instruction. The data is followed.
+            // N, Z, V, C cleared as in SingleStepTests' one case. The PC stacked is the next instruction's (UM 6.3.5).
             self.set_sr(self.sr() & 0xFFF0);
-            return Err(self.raise(VECTOR_ZERO_DIVIDE, self.pc.wrapping_sub(2), 8));
+            return Err(self.raise(VECTOR_ZERO_DIVIDE, self.pc.wrapping_add(2), 8));
         }
         let ccr_x = self.sr() & 0x10;
         let result = if signed {

@@ -310,6 +310,8 @@ enum Expected {
     /// ADDQ.L and SUBQ.L to an address register: the data has 6 clocks, the core 8 (UM Table 8-4; FinalBurn Neo on a Neo
     /// Geo BIOS loop).
     QuickLongAn,
+    /// Divide by zero: the data stacks the address of the instruction, UM 6.3.5 and five Mega Drive emulators the next one's.
+    ZeroDivide,
 }
 
 /// Every failure the suite is expected to have: file, reason, number of cases.
@@ -317,6 +319,7 @@ const EXPECTED: &[(&str, Expected, usize)] = &[
     ("ADD.l", Expected::QuickLongAn, 380),
     ("SUB.l", Expected::QuickLongAn, 351),
     ("ASL.b", Expected::BadUpstream, 2),
+    ("DIVU", Expected::ZeroDivide, 1),
     ("ASR.b", Expected::AsrCarry, 1642),
     ("ASR.w", Expected::AsrCarry, 1063),
     ("ASR.l", Expected::AsrCarry, 1031),
@@ -325,9 +328,14 @@ const EXPECTED: &[(&str, Expected, usize)] = &[
 /// The cases of issue #4: a byte shift whose expected D2 has changed upper bytes.
 const BAD_UPSTREAM: &[&str] = &["e502 [ASL.b Q, D2] 1583", "e502 [ASL.b Q, D2] 1761"];
 
+/// The one case of the suite that divides by zero.
+const ZERO_DIVIDE: &str = "80ef [DIVU (d16, A7), D0] 5745";
+
 fn classify(case: &Case, diff: &str) -> Option<Expected> {
     if BAD_UPSTREAM.contains(&case.name.as_str()) {
         Some(Expected::BadUpstream)
+    } else if case.name == ZERO_DIVIDE {
+        Some(Expected::ZeroDivide)
     } else if known_disagreement(case, diff) {
         Some(Expected::AsrCarry)
     } else if u16::from_str_radix(&case.name[..4], 16).is_ok_and(|op| op & 0xF0F8 == 0x5088)
