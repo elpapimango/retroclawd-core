@@ -439,13 +439,19 @@ impl Cpu {
                 19
             }
             _ => {
-                // IM0 and IM1 both simplified to RST 38h: real IM0 would
-                // execute whatever instruction the interrupting device
-                // places on the data bus, but neither ZX81 nor ZX Spectrum's
-                // ROM uses IM0, and IM1 genuinely always jumps to 0x0038 on
-                // real hardware -- this covers the only mode either machine
-                // needs.
-                self.pc = 0x0038;
+                // IM1 always jumps to 0x0038. IM0 runs the instruction the device puts on the data bus; only an
+                // `RST` is modelled (arcade boards vector this way), anything else counts as `RST 38h`, which is
+                // also what a floating bus (0xFF) reads as.
+                let byte = if self.im == 0 {
+                    bus.interrupt_vector_byte()
+                } else {
+                    0xFF
+                };
+                self.pc = if byte & 0xC7 == 0xC7 {
+                    u16::from(byte & 0x38)
+                } else {
+                    0x0038
+                };
                 self.memptr = self.pc;
                 13
             }
@@ -643,6 +649,41 @@ mod tests {
                 byte
             }
         }
+    }
+
+    /// A bus whose interrupting device puts its byte on the data bus during the acknowledge.
+    struct VectorBus(FlatBus, u8);
+
+    impl Bus for VectorBus {
+        fn read(&mut self, addr: u16) -> u8 {
+            self.0.read(addr)
+        }
+        fn write(&mut self, addr: u16, val: u8) {
+            self.0.write(addr, val);
+        }
+        fn interrupt_vector_byte(&mut self) -> u8 {
+            self.1
+        }
+    }
+
+    fn pc_after_interrupt(im: u8, byte: u8) -> u16 {
+        let mut bus = VectorBus(FlatBus::new(), byte);
+        let mut cpu = Cpu::new();
+        cpu.sp = 0x8000;
+        cpu.pc = 0x1234;
+        cpu.im = im;
+        cpu.iff1 = true;
+        cpu.request_interrupt();
+        assert_eq!(cpu.step(&mut bus), 13);
+        cpu.pc
+    }
+
+    #[test]
+    fn im0_runs_the_rst_on_the_bus() {
+        assert_eq!(pc_after_interrupt(0, 0xCF), 0x0008);
+        assert_eq!(pc_after_interrupt(0, 0xD7), 0x0010);
+        assert_eq!(pc_after_interrupt(0, 0x00), 0x0038, "not an RST");
+        assert_eq!(pc_after_interrupt(1, 0xD7), 0x0038, "IM 1 ignores the byte");
     }
 
     #[test]
