@@ -17,6 +17,17 @@ pub(crate) enum Loc {
     Imm(u32),
 }
 
+/// The source field of an opcode for a handler built for one addressing mode. `E`: 0-6 are the modes with a register,
+/// 7-11 are mode 7's absolute word, absolute long, PC displacement, PC indexed and immediate.
+#[inline(always)]
+pub(crate) fn field<const E: u8>(op: u16) -> (u16, u16) {
+    if E < 7 {
+        (u16::from(E), op & 7)
+    } else {
+        (7, u16::from(E) - 7)
+    }
+}
+
 pub(crate) fn sext8(v: u32) -> u32 {
     v as u8 as i8 as i32 as u32
 }
@@ -29,6 +40,7 @@ impl<T: Timing> Cpu<T> {
     /// Computes the effective address of field (`mode`, `reg`) for an operand of size `sz`, consuming extension
     /// words and applying `(An)+`/`-(An)` (a byte on A7 moves it by 2, PRM 2.2.4). `move_dst`: the destination of
     /// a MOVE, whose `-(An)` costs no extra clocks.
+    #[inline(always)]
     pub(crate) fn ea<B: Bus>(
         &mut self,
         bus: &mut B,
@@ -108,6 +120,7 @@ impl<T: Timing> Cpu<T> {
         Ok(base.wrapping_add(x).wrapping_add(sext8(ext)))
     }
 
+    #[inline(always)]
     pub(crate) fn read_loc<B: Bus>(&mut self, bus: &mut B, loc: Loc, sz: Sz) -> Result<u32, Fault> {
         Ok(match loc {
             Loc::D(r) => self.d[r] & sz.mask(),
@@ -136,6 +149,7 @@ impl<T: Timing> Cpu<T> {
     }
 
     /// Writes `v` (its low `sz` bits); a data register keeps its other bits, an address register takes all 32.
+    #[inline(always)]
     pub(crate) fn write_loc<B: Bus>(
         &mut self,
         bus: &mut B,
@@ -153,6 +167,7 @@ impl<T: Timing> Cpu<T> {
     }
 
     /// A data read of `sz` at `addr`: a long is two word cycles, high word first.
+    #[inline(always)]
     pub(crate) fn read_mem<B: Bus>(
         &mut self,
         bus: &mut B,
@@ -172,6 +187,7 @@ impl<T: Timing> Cpu<T> {
     }
 
     /// A data write of `sz` at `addr`: a long is two word cycles, high word first.
+    #[inline(always)]
     pub(crate) fn write_mem<B: Bus>(
         &mut self,
         bus: &mut B,
@@ -191,6 +207,7 @@ impl<T: Timing> Cpu<T> {
     }
 
     /// The write that ends a read-modify-write instruction: a long goes out low word first (SingleStepTests).
+    #[inline(always)]
     pub(crate) fn write_loc_rmw<B: Bus>(
         &mut self,
         bus: &mut B,
