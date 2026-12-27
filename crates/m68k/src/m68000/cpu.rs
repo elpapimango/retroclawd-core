@@ -1,7 +1,7 @@
 //! Registers, the prefetch queue, bus cycles and exception processing.
 
 use crate::bus::{Bus, FunctionCode, Size};
-use crate::m68000::opcodes::{Op, decode};
+use crate::m68000::opcodes::{Op, Sz, decode};
 use crate::m68000::{BusCycles, Timing};
 use serde::{Deserialize, Serialize};
 
@@ -106,6 +106,88 @@ impl Cpu {
     pub fn new() -> Self {
         Self::with_timing(BusCycles)
     }
+}
+
+/// Runs `$call` with `$s` the constant for size `$sz`: the handler it names is built once for each size.
+macro_rules! by_size {
+    ($sz:expr, $s:ident => $call:expr) => {
+        match $sz {
+            Sz::B => {
+                const $s: u8 = 0;
+                $call
+            }
+            Sz::W => {
+                const $s: u8 = 1;
+                $call
+            }
+            Sz::L => {
+                const $s: u8 = 2;
+                $call
+            }
+        }
+    };
+}
+
+/// The same for the source addressing mode of `$op` (`ea::field`). The decoder lets nothing past immediate through.
+macro_rules! by_ea {
+    ($op:expr, $e:ident => $call:expr) => {
+        match ea_index($op & 0x3F) {
+            0 => {
+                const $e: u8 = 0;
+                $call
+            }
+            1 => {
+                const $e: u8 = 1;
+                $call
+            }
+            2 => {
+                const $e: u8 = 2;
+                $call
+            }
+            3 => {
+                const $e: u8 = 3;
+                $call
+            }
+            4 => {
+                const $e: u8 = 4;
+                $call
+            }
+            5 => {
+                const $e: u8 = 5;
+                $call
+            }
+            6 => {
+                const $e: u8 = 6;
+                $call
+            }
+            7 => {
+                const $e: u8 = 7;
+                $call
+            }
+            8 => {
+                const $e: u8 = 8;
+                $call
+            }
+            9 => {
+                const $e: u8 = 9;
+                $call
+            }
+            10 => {
+                const $e: u8 = 10;
+                $call
+            }
+            _ => {
+                const $e: u8 = 11;
+                $call
+            }
+        }
+    };
+}
+
+/// Numbers an effective-address field (mode in bits 5-3, register in 2-0) as `ea::field` counts them.
+fn ea_index(field: u16) -> u16 {
+    let mode = field >> 3;
+    if mode < 7 { mode } else { 7 + (field & 7) }
 }
 
 impl<T: Timing> Cpu<T> {
@@ -347,31 +429,61 @@ impl<T: Timing> Cpu<T> {
     fn execute<B: Bus>(&mut self, bus: &mut B, opcode: u16) -> Result<(), Fault> {
         match decode(opcode) {
             Op::Nop => self.prefetch_next(bus),
-            Op::Move(sz) => self.op_move(bus, opcode, sz),
-            Op::Movea(sz) => self.op_movea(bus, opcode, sz),
+            Op::Move(sz) => {
+                by_size!(sz, S => by_ea!(opcode, E => self.op_move::<B, S, E>(bus, opcode)))
+            }
+            Op::Movea(sz) => {
+                by_size!(sz, S => by_ea!(opcode, E => self.op_movea::<B, S, E>(bus, opcode)))
+            }
             Op::Moveq => self.op_moveq(bus, opcode),
-            Op::Lea => self.op_lea(bus, opcode),
+            Op::Lea => by_ea!(opcode, E => self.op_lea::<B, E>(bus, opcode)),
             Op::Pea => self.op_pea(bus, opcode),
-            Op::Clr(sz) => self.op_clr(bus, opcode, sz),
-            Op::Tst(sz) => self.op_tst(bus, opcode, sz),
+            Op::Clr(sz) => {
+                by_size!(sz, S => by_ea!(opcode, E => self.op_clr::<B, S, E>(bus, opcode)))
+            }
+            Op::Tst(sz) => {
+                by_size!(sz, S => by_ea!(opcode, E => self.op_tst::<B, S, E>(bus, opcode)))
+            }
             Op::Exg => self.op_exg(bus, opcode),
             Op::Swap => self.op_swap(bus, opcode),
             Op::Ext(sz) => self.op_ext(bus, opcode, sz),
-            Op::Arith(alu, sz) => self.op_arith(bus, opcode, alu, sz),
-            Op::ArithMem(alu, sz) => self.op_arith_mem(bus, opcode, alu, sz),
-            Op::ArithA(alu, sz) => self.op_arith_a(bus, opcode, alu, sz),
+            Op::Arith(alu, sz) => {
+                by_size!(sz, S => by_ea!(opcode, E => self.op_arith::<B, S, E>(bus, opcode, alu)))
+            }
+            Op::ArithMem(alu, sz) => {
+                by_size!(sz, S => by_ea!(opcode, E => self.op_arith_mem::<B, S, E>(bus, opcode, alu)))
+            }
+            Op::ArithA(alu, sz) => {
+                by_size!(sz, S => by_ea!(opcode, E => self.op_arith_a::<B, S, E>(bus, opcode, alu)))
+            }
             Op::ArithX(alu, sz) => self.op_arith_x(bus, opcode, alu, sz),
-            Op::ArithI(alu, sz) => self.op_arith_i(bus, opcode, alu, sz),
-            Op::ArithQ(alu, sz) => self.op_arith_q(bus, opcode, alu, sz),
-            Op::Cmp(sz) => self.op_cmp(bus, opcode, sz),
-            Op::Cmpa(sz) => self.op_cmpa(bus, opcode, sz),
+            Op::ArithI(alu, sz) => {
+                by_size!(sz, S => by_ea!(opcode, E => self.op_arith_i::<B, S, E>(bus, opcode, alu)))
+            }
+            Op::ArithQ(alu, sz) => {
+                by_size!(sz, S => by_ea!(opcode, E => self.op_arith_q::<B, S, E>(bus, opcode, alu)))
+            }
+            Op::Cmp(sz) => {
+                by_size!(sz, S => by_ea!(opcode, E => self.op_cmp::<B, S, E>(bus, opcode)))
+            }
+            Op::Cmpa(sz) => {
+                by_size!(sz, S => by_ea!(opcode, E => self.op_cmpa::<B, S, E>(bus, opcode)))
+            }
             Op::Cmpm(sz) => self.op_cmpm(bus, opcode, sz),
-            Op::Cmpi(sz) => self.op_cmpi(bus, opcode, sz),
+            Op::Cmpi(sz) => {
+                by_size!(sz, S => by_ea!(opcode, E => self.op_cmpi::<B, S, E>(bus, opcode)))
+            }
             Op::Neg(sz) => self.op_neg(bus, opcode, sz, false),
             Op::Negx(sz) => self.op_neg(bus, opcode, sz, true),
-            Op::Logic(logic, sz) => self.op_logic(bus, opcode, logic, sz),
-            Op::LogicMem(logic, sz) => self.op_logic_mem(bus, opcode, logic, sz),
-            Op::LogicI(logic, sz) => self.op_logic_i(bus, opcode, logic, sz),
+            Op::Logic(logic, sz) => {
+                by_size!(sz, S => by_ea!(opcode, E => self.op_logic::<B, S, E>(bus, opcode, logic)))
+            }
+            Op::LogicMem(logic, sz) => {
+                by_size!(sz, S => by_ea!(opcode, E => self.op_logic_mem::<B, S, E>(bus, opcode, logic)))
+            }
+            Op::LogicI(logic, sz) => {
+                by_size!(sz, S => by_ea!(opcode, E => self.op_logic_i::<B, S, E>(bus, opcode, logic)))
+            }
             Op::Not(sz) => self.op_not(bus, opcode, sz),
             Op::Shift(kind, sz) => self.op_shift(bus, opcode, kind, sz),
             Op::ShiftMem(kind) => self.op_shift_mem(bus, opcode, kind),
@@ -386,7 +498,9 @@ impl<T: Timing> Cpu<T> {
             Op::Link => self.op_link(bus, opcode),
             Op::Unlk => self.op_unlk(bus, opcode),
             Op::LogicSr(logic, to_sr) => self.op_logic_sr(bus, logic, to_sr),
-            Op::MoveToSr(to_sr) => self.op_move_to_sr(bus, opcode, to_sr),
+            Op::MoveToSr(to_sr) => {
+                by_ea!(opcode, E => self.op_move_to_sr::<B, E>(bus, opcode, to_sr))
+            }
             Op::MoveFromSr => self.op_move_from_sr(bus, opcode),
             Op::MoveUsp => self.op_move_usp(bus, opcode),
             Op::Reset => self.op_reset(bus),

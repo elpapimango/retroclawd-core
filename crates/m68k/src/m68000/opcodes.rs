@@ -13,6 +13,16 @@ pub enum Sz {
 }
 
 impl Sz {
+    /// The size of a handler built for one size: 0 byte, 1 word, 2 long.
+    #[inline(always)]
+    pub(crate) const fn of<const S: u8>() -> Sz {
+        match S {
+            0 => Sz::B,
+            1 => Sz::W,
+            _ => Sz::L,
+        }
+    }
+
     pub(crate) fn bytes(self) -> u32 {
         match self {
             Sz::B => 1,

@@ -3,7 +3,7 @@
 use crate::bus::Bus;
 use crate::m68000::Timing;
 use crate::m68000::cpu::{Cpu, Fault};
-use crate::m68000::ea::Loc;
+use crate::m68000::ea::{Loc, field};
 use crate::m68000::opcodes::{Logic, Sz};
 use crate::m68000::ops::move_::src_field;
 
@@ -17,14 +17,14 @@ fn apply(logic: Logic, d: u32, s: u32) -> u32 {
 
 impl<T: Timing> Cpu<T> {
     /// AND/OR `<ea>,Dn`.
-    pub(crate) fn op_logic<B: Bus>(
+    pub(crate) fn op_logic<B: Bus, const S: u8, const E: u8>(
         &mut self,
         bus: &mut B,
         op: u16,
         logic: Logic,
-        sz: Sz,
     ) -> Result<(), Fault> {
-        let (m, r) = src_field(op);
+        let sz = Sz::of::<S>();
+        let (m, r) = field::<E>(op);
         let src = self.ea(bus, m, r, sz, false)?;
         let s = self.read_loc(bus, src, sz)?;
         let dn = ((op >> 9) & 7) as usize;
@@ -40,14 +40,14 @@ impl<T: Timing> Cpu<T> {
     }
 
     /// AND/OR/EOR `Dn,<ea>`; EOR's destination may be a data register.
-    pub(crate) fn op_logic_mem<B: Bus>(
+    pub(crate) fn op_logic_mem<B: Bus, const S: u8, const E: u8>(
         &mut self,
         bus: &mut B,
         op: u16,
         logic: Logic,
-        sz: Sz,
     ) -> Result<(), Fault> {
-        let (m, r) = src_field(op);
+        let sz = Sz::of::<S>();
+        let (m, r) = field::<E>(op);
         let dst = self.ea(bus, m, r, sz, false)?;
         let d = self.read_loc(bus, dst, sz)?;
         let v = apply(logic, d, self.d[((op >> 9) & 7) as usize]) & sz.mask();
@@ -57,15 +57,15 @@ impl<T: Timing> Cpu<T> {
     }
 
     /// ANDI/ORI/EORI `#imm,<ea>`.
-    pub(crate) fn op_logic_i<B: Bus>(
+    pub(crate) fn op_logic_i<B: Bus, const S: u8, const E: u8>(
         &mut self,
         bus: &mut B,
         op: u16,
         logic: Logic,
-        sz: Sz,
     ) -> Result<(), Fault> {
+        let sz = Sz::of::<S>();
         let s = self.immediate(bus, sz)?;
-        let (m, r) = src_field(op);
+        let (m, r) = field::<E>(op);
         let dst = self.ea(bus, m, r, sz, false)?;
         let d = self.read_loc(bus, dst, sz)?;
         let v = apply(logic, d, s) & sz.mask();

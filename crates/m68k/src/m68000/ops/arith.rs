@@ -7,7 +7,7 @@
 use crate::bus::{Bus, Size};
 use crate::m68000::Timing;
 use crate::m68000::cpu::{Cpu, Fault};
-use crate::m68000::ea::{Loc, sext16};
+use crate::m68000::ea::{Loc, field, sext16};
 use crate::m68000::opcodes::{Alu, Sz};
 use crate::m68000::ops::move_::src_field;
 
@@ -94,14 +94,14 @@ impl<T: Timing> Cpu<T> {
     }
 
     /// ADD/SUB `<ea>,Dn`.
-    pub(crate) fn op_arith<B: Bus>(
+    pub(crate) fn op_arith<B: Bus, const S: u8, const E: u8>(
         &mut self,
         bus: &mut B,
         op: u16,
         alu: Alu,
-        sz: Sz,
     ) -> Result<(), Fault> {
-        let (m, r) = src_field(op);
+        let sz = Sz::of::<S>();
+        let (m, r) = field::<E>(op);
         let src = self.ea(bus, m, r, sz, false)?;
         let s = self.read_loc(bus, src, sz)?;
         let dn = ((op >> 9) & 7) as usize;
@@ -116,14 +116,14 @@ impl<T: Timing> Cpu<T> {
     }
 
     /// ADD/SUB `Dn,<ea>` (memory destination).
-    pub(crate) fn op_arith_mem<B: Bus>(
+    pub(crate) fn op_arith_mem<B: Bus, const S: u8, const E: u8>(
         &mut self,
         bus: &mut B,
         op: u16,
         alu: Alu,
-        sz: Sz,
     ) -> Result<(), Fault> {
-        let (m, r) = src_field(op);
+        let sz = Sz::of::<S>();
+        let (m, r) = field::<E>(op);
         let dst = self.ea(bus, m, r, sz, false)?;
         let d = self.read_loc(bus, dst, sz)?;
         let s = self.d[((op >> 9) & 7) as usize];
@@ -133,14 +133,14 @@ impl<T: Timing> Cpu<T> {
     }
 
     /// ADDA/SUBA: the source (a word sign-extended) on all 32 bits of An; no flags.
-    pub(crate) fn op_arith_a<B: Bus>(
+    pub(crate) fn op_arith_a<B: Bus, const S: u8, const E: u8>(
         &mut self,
         bus: &mut B,
         op: u16,
         alu: Alu,
-        sz: Sz,
     ) -> Result<(), Fault> {
-        let (m, r) = src_field(op);
+        let sz = Sz::of::<S>();
+        let (m, r) = field::<E>(op);
         let src = self.ea(bus, m, r, sz, false)?;
         let s = self.read_loc(bus, src, sz)?;
         let s = if sz == Sz::W { sext16(s) } else { s };
@@ -232,15 +232,15 @@ impl<T: Timing> Cpu<T> {
     }
 
     /// ADDI/SUBI `#imm,<ea>`.
-    pub(crate) fn op_arith_i<B: Bus>(
+    pub(crate) fn op_arith_i<B: Bus, const S: u8, const E: u8>(
         &mut self,
         bus: &mut B,
         op: u16,
         alu: Alu,
-        sz: Sz,
     ) -> Result<(), Fault> {
+        let sz = Sz::of::<S>();
         let s = self.immediate(bus, sz)?;
-        let (m, r) = src_field(op);
+        let (m, r) = field::<E>(op);
         let dst = self.ea(bus, m, r, sz, false)?;
         let d = self.read_loc(bus, dst, sz)?;
         let v = self.alu(alu, d, s, sz);
@@ -254,18 +254,18 @@ impl<T: Timing> Cpu<T> {
     }
 
     /// ADDQ/SUBQ `#1-8,<ea>`; on an address register the whole 32 bits, without flags.
-    pub(crate) fn op_arith_q<B: Bus>(
+    pub(crate) fn op_arith_q<B: Bus, const S: u8, const E: u8>(
         &mut self,
         bus: &mut B,
         op: u16,
         alu: Alu,
-        sz: Sz,
     ) -> Result<(), Fault> {
+        let sz = Sz::of::<S>();
         let q = match (op >> 9) & 7 {
             0 => 8,
             n => n as u32,
         };
-        let (m, r) = src_field(op);
+        let (m, r) = field::<E>(op);
         if m == 1 {
             let a = self.an(r as usize);
             let v = match alu {
@@ -290,8 +290,13 @@ impl<T: Timing> Cpu<T> {
     }
 
     /// CMP `<ea>,Dn`.
-    pub(crate) fn op_cmp<B: Bus>(&mut self, bus: &mut B, op: u16, sz: Sz) -> Result<(), Fault> {
-        let (m, r) = src_field(op);
+    pub(crate) fn op_cmp<B: Bus, const S: u8, const E: u8>(
+        &mut self,
+        bus: &mut B,
+        op: u16,
+    ) -> Result<(), Fault> {
+        let sz = Sz::of::<S>();
+        let (m, r) = field::<E>(op);
         let src = self.ea(bus, m, r, sz, false)?;
         let s = self.read_loc(bus, src, sz)?;
         self.alu_sub(self.d[((op >> 9) & 7) as usize], s, 0, sz, false, false);
@@ -299,8 +304,13 @@ impl<T: Timing> Cpu<T> {
     }
 
     /// CMPA: a word source is sign-extended and compared on 32 bits.
-    pub(crate) fn op_cmpa<B: Bus>(&mut self, bus: &mut B, op: u16, sz: Sz) -> Result<(), Fault> {
-        let (m, r) = src_field(op);
+    pub(crate) fn op_cmpa<B: Bus, const S: u8, const E: u8>(
+        &mut self,
+        bus: &mut B,
+        op: u16,
+    ) -> Result<(), Fault> {
+        let sz = Sz::of::<S>();
+        let (m, r) = field::<E>(op);
         let src = self.ea(bus, m, r, sz, false)?;
         let s = self.read_loc(bus, src, sz)?;
         let s = if sz == Sz::W { sext16(s) } else { s };
@@ -319,9 +329,14 @@ impl<T: Timing> Cpu<T> {
     }
 
     /// CMPI `#imm,<ea>`.
-    pub(crate) fn op_cmpi<B: Bus>(&mut self, bus: &mut B, op: u16, sz: Sz) -> Result<(), Fault> {
+    pub(crate) fn op_cmpi<B: Bus, const S: u8, const E: u8>(
+        &mut self,
+        bus: &mut B,
+        op: u16,
+    ) -> Result<(), Fault> {
+        let sz = Sz::of::<S>();
         let s = self.immediate(bus, sz)?;
-        let (m, r) = src_field(op);
+        let (m, r) = field::<E>(op);
         let dst = self.ea(bus, m, r, sz, false)?;
         let d = self.read_loc(bus, dst, sz)?;
         self.alu_sub(d, s, 0, sz, false, false);

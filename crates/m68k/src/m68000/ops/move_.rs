@@ -3,7 +3,7 @@
 use crate::bus::Bus;
 use crate::m68000::Timing;
 use crate::m68000::cpu::{Cpu, Fault};
-use crate::m68000::ea::{Loc, sext8, sext16};
+use crate::m68000::ea::{Loc, field, sext8, sext16};
 use crate::m68000::opcodes::Sz;
 
 /// The source field (bits 5-0) of an opcode.
@@ -17,8 +17,13 @@ fn indexed(mode: u16, reg: u16) -> bool {
 }
 
 impl<T: Timing> Cpu<T> {
-    pub(crate) fn op_move<B: Bus>(&mut self, bus: &mut B, op: u16, sz: Sz) -> Result<(), Fault> {
-        let (m, r) = src_field(op);
+    pub(crate) fn op_move<B: Bus, const S: u8, const E: u8>(
+        &mut self,
+        bus: &mut B,
+        op: u16,
+    ) -> Result<(), Fault> {
+        let sz = Sz::of::<S>();
+        let (m, r) = field::<E>(op);
         let src = self.ea(bus, m, r, sz, false)?;
         let v = self.read_loc(bus, src, sz)?;
         let (dm, dr) = ((op >> 6) & 7, (op >> 9) & 7);
@@ -75,8 +80,13 @@ impl<T: Timing> Cpu<T> {
         }
     }
 
-    pub(crate) fn op_movea<B: Bus>(&mut self, bus: &mut B, op: u16, sz: Sz) -> Result<(), Fault> {
-        let (m, r) = src_field(op);
+    pub(crate) fn op_movea<B: Bus, const S: u8, const E: u8>(
+        &mut self,
+        bus: &mut B,
+        op: u16,
+    ) -> Result<(), Fault> {
+        let sz = Sz::of::<S>();
+        let (m, r) = field::<E>(op);
         let src = self.ea(bus, m, r, sz, false)?;
         let v = self.read_loc(bus, src, sz)?;
         let v = if sz == Sz::W { sext16(v) } else { v };
@@ -103,8 +113,28 @@ impl<T: Timing> Cpu<T> {
         Ok(a)
     }
 
-    pub(crate) fn op_lea<B: Bus>(&mut self, bus: &mut B, op: u16) -> Result<(), Fault> {
-        let a = self.control_address(bus, op)?;
+    /// The control address LEA and PEA compute; the indexed modes take 2 clocks more here than for an operand.
+    fn control_address_at<B: Bus, const E: u8>(
+        &mut self,
+        bus: &mut B,
+        op: u16,
+    ) -> Result<u32, Fault> {
+        let (m, r) = field::<E>(op);
+        let Loc::Mem(a) = self.ea(bus, m, r, Sz::L, false)? else {
+            unreachable!("decode only accepts control modes")
+        };
+        if indexed(m, r) {
+            self.idle(2);
+        }
+        Ok(a)
+    }
+
+    pub(crate) fn op_lea<B: Bus, const E: u8>(
+        &mut self,
+        bus: &mut B,
+        op: u16,
+    ) -> Result<(), Fault> {
+        let a = self.control_address_at::<B, E>(bus, op)?;
         self.set_an(((op >> 9) & 7) as usize, a);
         self.prefetch_next(bus)
     }
@@ -127,8 +157,13 @@ impl<T: Timing> Cpu<T> {
     }
 
     /// CLR reads its memory operand before writing zero (UM Table 8-9 counts the read).
-    pub(crate) fn op_clr<B: Bus>(&mut self, bus: &mut B, op: u16, sz: Sz) -> Result<(), Fault> {
-        let (m, r) = src_field(op);
+    pub(crate) fn op_clr<B: Bus, const S: u8, const E: u8>(
+        &mut self,
+        bus: &mut B,
+        op: u16,
+    ) -> Result<(), Fault> {
+        let sz = Sz::of::<S>();
+        let (m, r) = field::<E>(op);
         let dst = self.ea(bus, m, r, sz, false)?;
         if let Loc::Mem(_) = dst {
             self.read_loc(bus, dst, sz)?;
@@ -141,8 +176,13 @@ impl<T: Timing> Cpu<T> {
         self.prefetch_then_idle(bus, if sz == Sz::L { 2 } else { 0 })
     }
 
-    pub(crate) fn op_tst<B: Bus>(&mut self, bus: &mut B, op: u16, sz: Sz) -> Result<(), Fault> {
-        let (m, r) = src_field(op);
+    pub(crate) fn op_tst<B: Bus, const S: u8, const E: u8>(
+        &mut self,
+        bus: &mut B,
+        op: u16,
+    ) -> Result<(), Fault> {
+        let sz = Sz::of::<S>();
+        let (m, r) = field::<E>(op);
         let src = self.ea(bus, m, r, sz, false)?;
         let v = self.read_loc(bus, src, sz)?;
         self.set_logic_flags(v, sz);

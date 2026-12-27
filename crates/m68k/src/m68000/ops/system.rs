@@ -5,7 +5,7 @@
 use crate::bus::{Bus, Size};
 use crate::m68000::Timing;
 use crate::m68000::cpu::{Cpu, Fault, SR_S};
-use crate::m68000::ea::{Loc, sext16};
+use crate::m68000::ea::{Loc, field, sext16};
 use crate::m68000::opcodes::{Logic, Sz};
 use crate::m68000::ops::move_::src_field;
 
@@ -50,7 +50,7 @@ impl<T: Timing> Cpu<T> {
     }
 
     /// MOVE <ea>,CCR (word source, low byte used) and MOVE <ea>,SR (privileged).
-    pub(crate) fn op_move_to_sr<B: Bus>(
+    pub(crate) fn op_move_to_sr<B: Bus, const E: u8>(
         &mut self,
         bus: &mut B,
         op: u16,
@@ -59,7 +59,7 @@ impl<T: Timing> Cpu<T> {
         if to_sr {
             self.require_supervisor()?;
         }
-        let (m, r) = src_field(op);
+        let (m, r) = field::<E>(op);
         let src = self.ea(bus, m, r, Sz::W, false)?;
         let v = self.read_loc(bus, src, Sz::W)? as u16;
         if to_sr {
