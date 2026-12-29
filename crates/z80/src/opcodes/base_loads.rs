@@ -49,23 +49,23 @@ fn fetch_imm8<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
     n
 }
 
-fn ld_bc_nn<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ld_bc_nn<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     cpu.bc = fetch_imm16(cpu, bus);
     10
 }
 
-fn ld_de_nn<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ld_de_nn<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     cpu.de = fetch_imm16(cpu, bus);
     10
 }
 
-fn ld_hl_nn<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ld_hl_nn<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let val = fetch_imm16(cpu, bus);
     cpu.set_hl_or_index(val);
     10
 }
 
-fn ld_sp_nn<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ld_sp_nn<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     cpu.sp = fetch_imm16(cpu, bus);
     10
 }
@@ -75,40 +75,40 @@ pub(crate) fn memptr_after_store_a(addr: u16, a: u8) -> u16 {
     (u16::from(a) << 8) | (addr.wrapping_add(1) & 0xFF)
 }
 
-fn ld_bc_ind_a<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ld_bc_ind_a<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     cpu.memptr = memptr_after_store_a(cpu.bc, cpu.a());
     cpu.mem_write(bus, cpu.bc, cpu.a());
     7
 }
 
-fn ld_de_ind_a<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ld_de_ind_a<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     cpu.memptr = memptr_after_store_a(cpu.de, cpu.a());
     cpu.mem_write(bus, cpu.de, cpu.a());
     7
 }
 
-fn ld_nn_ind_a<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ld_nn_ind_a<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let addr = fetch_imm16(cpu, bus);
     cpu.memptr = memptr_after_store_a(addr, cpu.a());
     cpu.mem_write(bus, addr, cpu.a());
     13
 }
 
-fn ld_a_bc_ind<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ld_a_bc_ind<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     cpu.memptr = cpu.bc.wrapping_add(1);
     let val = cpu.mem_read(bus, cpu.bc);
     cpu.set_a(val);
     7
 }
 
-fn ld_a_de_ind<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ld_a_de_ind<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     cpu.memptr = cpu.de.wrapping_add(1);
     let val = cpu.mem_read(bus, cpu.de);
     cpu.set_a(val);
     7
 }
 
-fn ld_a_nn_ind<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ld_a_nn_ind<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let addr = fetch_imm16(cpu, bus);
     cpu.memptr = addr.wrapping_add(1);
     let val = cpu.mem_read(bus, addr);
@@ -116,7 +116,7 @@ fn ld_a_nn_ind<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
     13
 }
 
-fn ld_nn_ind_hl<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ld_nn_ind_hl<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let addr = fetch_imm16(cpu, bus);
     cpu.memptr = addr.wrapping_add(1);
     let val = cpu.hl_or_index();
@@ -125,7 +125,7 @@ fn ld_nn_ind_hl<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
     16
 }
 
-fn ld_hl_nn_ind<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ld_hl_nn_ind<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let addr = fetch_imm16(cpu, bus);
     cpu.memptr = addr.wrapping_add(1);
     let lo = cpu.mem_read(bus, addr);
@@ -134,43 +134,43 @@ fn ld_hl_nn_ind<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
     16
 }
 
-fn ld_b_n<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ld_b_n<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let n = fetch_imm8(cpu, bus);
     reg_set(cpu, bus, 0, n);
     7
 }
 
-fn ld_c_n<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ld_c_n<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let n = fetch_imm8(cpu, bus);
     reg_set(cpu, bus, 1, n);
     7
 }
 
-fn ld_d_n<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ld_d_n<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let n = fetch_imm8(cpu, bus);
     reg_set(cpu, bus, 2, n);
     7
 }
 
-fn ld_e_n<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ld_e_n<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let n = fetch_imm8(cpu, bus);
     reg_set(cpu, bus, 3, n);
     7
 }
 
-fn ld_h_n<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ld_h_n<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let n = fetch_imm8(cpu, bus);
     reg_set(cpu, bus, 4, n);
     7
 }
 
-fn ld_l_n<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ld_l_n<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let n = fetch_imm8(cpu, bus);
     reg_set(cpu, bus, 5, n);
     7
 }
 
-fn ld_hl_ind_n<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ld_hl_ind_n<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     // NOTE: can't use the plain fetch-immediate-then-reg_set pattern here.
     // Under a DD/FD prefix this opcode's encoding is `DD/FD 36 d n` --
     // displacement byte *before* the immediate -- but reg_set's (HL) path
@@ -189,7 +189,7 @@ fn ld_hl_ind_n<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
     10
 }
 
-fn ld_a_n<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ld_a_n<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let n = fetch_imm8(cpu, bus);
     reg_set(cpu, bus, 7, n);
     7

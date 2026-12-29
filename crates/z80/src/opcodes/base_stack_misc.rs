@@ -78,31 +78,31 @@ fn pop16<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u16 {
     ((hi as u16) << 8) | lo as u16
 }
 
-fn halt<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn halt<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     cpu.halted = true;
     4
 }
 
-fn ex_af_af<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn ex_af_af<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     std::mem::swap(&mut cpu.af, &mut cpu.af_);
     4
 }
 
-fn exx<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn exx<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     std::mem::swap(&mut cpu.bc, &mut cpu.bc_);
     std::mem::swap(&mut cpu.de, &mut cpu.de_);
     std::mem::swap(&mut cpu.hl, &mut cpu.hl_);
     4
 }
 
-fn ex_de_hl<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn ex_de_hl<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     // Documented exception: always the real DE/HL, never IX/IY even under
     // an active DD/FD prefix.
     std::mem::swap(&mut cpu.de, &mut cpu.hl);
     4
 }
 
-fn ex_sp_hl<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ex_sp_hl<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let sp = cpu.sp;
     let mem_lo = cpu.mem_read(bus, sp);
     let mem_hi = cpu.mem_read(bus, sp.wrapping_add(1));
@@ -117,49 +117,49 @@ fn ex_sp_hl<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
     19
 }
 
-fn push_bc<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn push_bc<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     push16(cpu, bus, cpu.bc);
     11
 }
 
-fn push_de<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn push_de<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     push16(cpu, bus, cpu.de);
     11
 }
 
-fn push_hl<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn push_hl<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let val = cpu.hl_or_index();
     push16(cpu, bus, val);
     11
 }
 
-fn push_af<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn push_af<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     push16(cpu, bus, cpu.af);
     11
 }
 
-fn pop_bc<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn pop_bc<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     cpu.bc = pop16(cpu, bus);
     10
 }
 
-fn pop_de<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn pop_de<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     cpu.de = pop16(cpu, bus);
     10
 }
 
-fn pop_hl<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn pop_hl<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let val = pop16(cpu, bus);
     cpu.set_hl_or_index(val);
     10
 }
 
-fn pop_af<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn pop_af<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     cpu.af = pop16(cpu, bus);
     10
 }
 
-fn rlca<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn rlca<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     let a = cpu.a();
     let carry = a & 0x80 != 0;
     let result = a.rotate_left(1);
@@ -174,7 +174,7 @@ fn rlca<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
     4
 }
 
-fn rrca<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn rrca<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     let a = cpu.a();
     let carry = a & 0x01 != 0;
     let result = a.rotate_right(1);
@@ -189,7 +189,7 @@ fn rrca<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
     4
 }
 
-fn rla<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn rla<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     let a = cpu.a();
     let old_carry = cpu.f() & FLAG_C != 0;
     let new_carry = a & 0x80 != 0;
@@ -205,7 +205,7 @@ fn rla<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
     4
 }
 
-fn rra<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn rra<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     let a = cpu.a();
     let old_carry = cpu.f() & FLAG_C != 0;
     let new_carry = a & 0x01 != 0;
@@ -221,7 +221,7 @@ fn rra<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
     4
 }
 
-fn daa<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn daa<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     let a = cpu.a();
     let f = cpu.f();
     let n_flag = f & FLAG_N != 0;
@@ -258,7 +258,7 @@ fn daa<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
     4
 }
 
-fn cpl<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn cpl<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     let result = !cpu.a();
     cpu.set_a(result);
 
@@ -269,7 +269,7 @@ fn cpl<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
     4
 }
 
-fn scf<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn scf<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     let mut f = cpu.f() & (FLAG_S | FLAG_Z | FLAG_PV);
     f |= FLAG_C;
     // F3/F5 = (Q ^ F) | A: A alone after a flag-writing instruction, A | F
@@ -279,7 +279,7 @@ fn scf<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
     4
 }
 
-fn ccf<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn ccf<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     let old_carry = cpu.f() & FLAG_C != 0;
     let mut f = cpu.f() & (FLAG_S | FLAG_Z | FLAG_PV);
     if old_carry {
@@ -293,75 +293,75 @@ fn ccf<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
     4
 }
 
-fn di<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn di<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     cpu.iff1 = false;
     cpu.iff2 = false;
     4
 }
 
-fn ei<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn ei<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     cpu.iff1 = true;
     cpu.iff2 = true;
     cpu.ei_delay = true;
     4
 }
 
-fn ld_sp_hl<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn ld_sp_hl<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     cpu.sp = cpu.hl_or_index();
     6
 }
 
-fn add_a_n<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn add_a_n<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let n = fetch_byte(cpu, bus);
     super::add_a(cpu, n, 0);
     7
 }
 
-fn adc_a_n<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn adc_a_n<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let n = fetch_byte(cpu, bus);
     let carry_in = u8::from(cpu.f() & FLAG_C != 0);
     super::add_a(cpu, n, carry_in);
     7
 }
 
-fn sub_n<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn sub_n<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let n = fetch_byte(cpu, bus);
     super::sub_a(cpu, n, 0);
     7
 }
 
-fn sbc_a_n<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn sbc_a_n<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let n = fetch_byte(cpu, bus);
     let carry_in = u8::from(cpu.f() & FLAG_C != 0);
     super::sub_a(cpu, n, carry_in);
     7
 }
 
-fn and_n<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn and_n<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let n = fetch_byte(cpu, bus);
     super::and_a(cpu, n);
     7
 }
 
-fn xor_n<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn xor_n<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let n = fetch_byte(cpu, bus);
     super::xor_a(cpu, n);
     7
 }
 
-fn or_n<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn or_n<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let n = fetch_byte(cpu, bus);
     super::or_a(cpu, n);
     7
 }
 
-fn cp_n<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn cp_n<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let n = fetch_byte(cpu, bus);
     super::cp_a(cpu, n);
     7
 }
 
-fn out_n_a<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn out_n_a<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let n = fetch_byte(cpu, bus);
     let port = ((cpu.a() as u16) << 8) | n as u16;
     cpu.memptr = super::base_loads::memptr_after_store_a(u16::from(n), cpu.a());
@@ -369,7 +369,7 @@ fn out_n_a<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
     11
 }
 
-fn in_a_n<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn in_a_n<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let n = fetch_byte(cpu, bus);
     let port = ((cpu.a() as u16) << 8) | n as u16;
     cpu.memptr = port.wrapping_add(1);

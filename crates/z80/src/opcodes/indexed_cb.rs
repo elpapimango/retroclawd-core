@@ -34,20 +34,12 @@ pub(crate) const fn install<B: Bus>(
     table
 }
 
-/// Recovers the DD/FD-CB sub-opcode byte that selected this handler. By the
-/// time a handler runs, `Cpu::step` has already advanced `pc` past it (the
-/// same "read pc-1" trick `ld_r_r`/`alu_a_r` use in `opcodes/mod.rs`).
-fn sub_opcode<B: Bus>(cpu: &Cpu, bus: &mut B) -> u8 {
-    bus.read(cpu.pc.wrapping_sub(1))
-}
-
 /// Rotate/shift group (opcodes 0x00-0x3F): RLC/RRC/RL/RR/SLA/SRA/SLL/SRL on
 /// `(IX+d)`/`(IY+d)`. Undocumented quirk: when the opcode's low 3 bits select
 /// a register (i.e. aren't 6), the result is *also* copied into that
 /// register -- the real B/C/D/E/H/L/A, so 4 and 5 are H and L, never
 /// IXH/IXL (the prefix does not substitute here).
-fn rot_shift_indexed_cb<B: Bus>(cpu: &mut Cpu, bus: &mut B, d: i8) -> u8 {
-    let opcode = sub_opcode(cpu, bus);
+fn rot_shift_indexed_cb<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8, d: i8) -> u8 {
     let sub_op = (opcode >> 3) & 0x07;
     let low3 = opcode & 0x07;
 
@@ -93,8 +85,7 @@ fn rot_shift_indexed_cb<B: Bus>(cpu: &mut Cpu, bus: &mut B, d: i8) -> u8 {
 
 /// BIT b,(IX+d)/(IY+d) (opcodes 0x40-0x7F). Never writes memory or a
 /// register.
-fn bit_indexed_cb<B: Bus>(cpu: &mut Cpu, bus: &mut B, d: i8) -> u8 {
-    let opcode = sub_opcode(cpu, bus);
+fn bit_indexed_cb<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8, d: i8) -> u8 {
     let b = (opcode >> 3) & 0x07;
 
     let addr = cpu.hl_or_index().wrapping_add(d as i16 as u16);
@@ -119,8 +110,7 @@ fn bit_indexed_cb<B: Bus>(cpu: &mut Cpu, bus: &mut B, d: i8) -> u8 {
 
 /// RES b,(IX+d)/(IY+d) (opcodes 0x80-0xBF). Same undocumented copy-to-register
 /// quirk as the rotate/shift group. No flags affected.
-fn res_indexed_cb<B: Bus>(cpu: &mut Cpu, bus: &mut B, d: i8) -> u8 {
-    let opcode = sub_opcode(cpu, bus);
+fn res_indexed_cb<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8, d: i8) -> u8 {
     let b = (opcode >> 3) & 0x07;
     let low3 = opcode & 0x07;
 
@@ -139,8 +129,7 @@ fn res_indexed_cb<B: Bus>(cpu: &mut Cpu, bus: &mut B, d: i8) -> u8 {
 
 /// SET b,(IX+d)/(IY+d) (opcodes 0xC0-0xFF). Same undocumented copy-to-register
 /// quirk as the rotate/shift group. No flags affected.
-fn set_indexed_cb<B: Bus>(cpu: &mut Cpu, bus: &mut B, d: i8) -> u8 {
-    let opcode = sub_opcode(cpu, bus);
+fn set_indexed_cb<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8, d: i8) -> u8 {
     let b = (opcode >> 3) & 0x07;
     let low3 = opcode & 0x07;
 
@@ -175,7 +164,7 @@ mod tests {
         bus.write(0x2005, 0x81); // 1000_0001
         cpu.pc = 10;
 
-        let cycles = indexed_cb_table::<FlatBus>()[0x00](&mut cpu, &mut bus, 5);
+        let cycles = indexed_cb_table::<FlatBus>()[0x00](&mut cpu, &mut bus, 0x00, 5);
 
         assert_eq!(cycles, 19);
         assert_eq!(bus.read(0x2005), 0x03); // rotated left through carry: 0000_0011
@@ -208,7 +197,7 @@ mod tests {
             bus.write(0x2003, 0x81);
             cpu.pc = 10;
 
-            indexed_cb_table::<FlatBus>()[sub as usize](&mut cpu, &mut bus, 3);
+            indexed_cb_table::<FlatBus>()[sub as usize](&mut cpu, &mut bus, sub, 3);
 
             let memory = bus.read(0x2003);
             assert_eq!(cpu.h() == memory, expect_h, "{index:?} {sub:#04X}: H");
@@ -235,7 +224,7 @@ mod tests {
         bus.write(0x4000, 0x01);
         cpu.pc = 10;
 
-        indexed_cb_table::<FlatBus>()[0x06](&mut cpu, &mut bus, 0);
+        indexed_cb_table::<FlatBus>()[0x06](&mut cpu, &mut bus, 0x06, 0);
 
         assert_eq!(bus.read(0x4000), 0x02);
         // All registers stay at their default zero value -- nothing was
@@ -257,7 +246,7 @@ mod tests {
         bus.write(0x2003, 0x81); // 1000_0001
         cpu.pc = 10;
 
-        indexed_cb_table::<FlatBus>()[0x2E](&mut cpu, &mut bus, 3);
+        indexed_cb_table::<FlatBus>()[0x2E](&mut cpu, &mut bus, 0x2E, 3);
 
         assert_eq!(bus.read(0x2003), 0xC0); // 1100_0000 -- sign bit preserved
         assert_eq!(cpu.f() & FLAG_C, FLAG_C); // bit 0 of the original value
@@ -274,7 +263,7 @@ mod tests {
         bus.write(0x5002, 0xF7); // all bits set except bit 3
         cpu.pc = 10;
 
-        let cycles = indexed_cb_table::<FlatBus>()[0x5E](&mut cpu, &mut bus, 2);
+        let cycles = indexed_cb_table::<FlatBus>()[0x5E](&mut cpu, &mut bus, 0x5E, 2);
 
         assert_eq!(cycles, 16);
         assert_eq!(bus.read(0x5002), 0xF7); // memory untouched
@@ -294,7 +283,7 @@ mod tests {
         bus.write(0x5002, 0x80);
         cpu.pc = 10;
 
-        indexed_cb_table::<FlatBus>()[0x7E](&mut cpu, &mut bus, 2);
+        indexed_cb_table::<FlatBus>()[0x7E](&mut cpu, &mut bus, 0x7E, 2);
 
         assert_eq!(cpu.f() & FLAG_Z, 0);
         assert_eq!(cpu.f() & FLAG_S, FLAG_S);
@@ -311,7 +300,7 @@ mod tests {
         bus.write(0x6001, 0xFF);
         cpu.pc = 10;
 
-        let cycles = indexed_cb_table::<FlatBus>()[0x87](&mut cpu, &mut bus, 1);
+        let cycles = indexed_cb_table::<FlatBus>()[0x87](&mut cpu, &mut bus, 0x87, 1);
 
         assert_eq!(cycles, 19);
         assert_eq!(bus.read(0x6001), 0xFE);
@@ -329,7 +318,7 @@ mod tests {
         bus.write(0x6001, 0x00);
         cpu.pc = 10;
 
-        let cycles = indexed_cb_table::<FlatBus>()[0xE1](&mut cpu, &mut bus, 1);
+        let cycles = indexed_cb_table::<FlatBus>()[0xE1](&mut cpu, &mut bus, 0xE1, 1);
 
         assert_eq!(cycles, 19);
         assert_eq!(bus.read(0x6001), 0x10);

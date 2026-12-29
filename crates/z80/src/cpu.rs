@@ -357,13 +357,17 @@ impl Cpu {
                     let sub = self.fetch(bus, self.pc);
                     self.pc = self.pc.wrapping_add(1);
                     self.refresh();
-                    return prefix_cycles + cb_table[sub as usize](self, bus) + self.pending_cycles;
+                    return prefix_cycles
+                        + cb_table[sub as usize](self, bus, sub)
+                        + self.pending_cycles;
                 }
                 0xED => {
                     let sub = self.fetch(bus, self.pc);
                     self.pc = self.pc.wrapping_add(1);
                     self.refresh();
-                    return prefix_cycles + ed_table[sub as usize](self, bus) + self.pending_cycles;
+                    return prefix_cycles
+                        + ed_table[sub as usize](self, bus, sub)
+                        + self.pending_cycles;
                 }
                 0xDD | 0xFD => {
                     self.active_index = Some(if opcode == 0xDD {
@@ -387,7 +391,7 @@ impl Cpu {
                         let sub = self.fetch(bus, self.pc);
                         self.pc = self.pc.wrapping_add(1);
                         return prefix_cycles
-                            + indexed_cb_table[sub as usize](self, bus, d)
+                            + indexed_cb_table[sub as usize](self, bus, sub, d)
                             + self.pending_cycles;
                     }
                     // Loop back around and dispatch `opcode` through base_table
@@ -395,7 +399,7 @@ impl Cpu {
                 }
                 _ => {
                     return prefix_cycles
-                        + base_table[opcode as usize](self, bus)
+                        + base_table[opcode as usize](self, bus, opcode)
                         + self.pending_cycles;
                 }
             }
@@ -709,6 +713,73 @@ mod tests {
         assert_eq!(cpu.af >> 8, 0x3C, "a data read is not an opcode fetch");
         cpu.step(&mut bus);
         assert!(cpu.halted, "0x76 has bit 6 set: a real HALT");
+    }
+
+    /// Opcode fetches see the program, data reads see it inverted (an encrypted Z80); outside it both are the same.
+    struct EncryptedBus(FlatBus);
+
+    impl Bus for EncryptedBus {
+        fn read(&mut self, addr: u16) -> u8 {
+            let byte = self.0.read(addr);
+            if addr < 4 { !byte } else { byte }
+        }
+        fn write(&mut self, addr: u16, val: u8) {
+            self.0.write(addr, val);
+        }
+        fn read_io(&mut self, port: u16) -> u8 {
+            self.0.read_io(port)
+        }
+        fn fetch_opcode(&mut self, addr: u16) -> u8 {
+            self.0.read(addr)
+        }
+    }
+
+    #[test]
+    fn no_instruction_reads_its_opcode_again_as_data() {
+        // Every opcode without operand bytes behaves as on a plain bus: `prefix`, then the opcode, in the encrypted part.
+        let no_operands = |op: u8| match op {
+            0xCB | 0xDD | 0xED | 0xFD => false,
+            0x00..=0x3F => {
+                !matches!(op & 7, 6)
+                    && op & 0xC7 != 0x00
+                    && !matches!(op, 0x01 | 0x11 | 0x21 | 0x31 | 0x22 | 0x2A | 0x32 | 0x3A)
+            }
+            0x40..=0xBF => true,
+            _ => {
+                matches!(op & 7, 0 | 1 | 5 | 7) && op != 0xCD
+                    || matches!(op, 0xE3 | 0xEB | 0xF3 | 0xFB)
+            }
+        };
+        let mut programs: Vec<Vec<u8>> = Vec::new();
+        for op in 0..=255u8 {
+            if no_operands(op) {
+                programs.push(vec![op]);
+            }
+            programs.push(vec![0xCB, op]);
+            // LD (nn),ss and LD ss,(nn) have an address behind the opcode.
+            if op & 0xC7 != 0x43 {
+                programs.push(vec![0xED, op]);
+            }
+        }
+        for program in programs {
+            let mut results = Vec::new();
+            for encrypted in [false, true] {
+                let mut flat = FlatBus::new();
+                for (i, byte) in program.iter().enumerate() {
+                    flat.write(i as u16, *byte);
+                }
+                flat.write(0x9000, 0x5A);
+                let mut cpu = Cpu::new();
+                (cpu.af, cpu.bc, cpu.de, cpu.hl, cpu.sp) = (0x3601, 0x1234, 0xA0B1, 0x9000, 0x9000);
+                let cycles = if encrypted {
+                    cpu.step(&mut EncryptedBus(flat))
+                } else {
+                    cpu.step(&mut flat)
+                };
+                results.push((cycles, cpu));
+            }
+            assert_eq!(results[0], results[1], "{program:02X?}");
+        }
     }
 
     #[test]

@@ -76,24 +76,21 @@ fn sbc16(cpu: &mut Cpu, operand: u16) {
     cpu.hl = result;
 }
 
-fn adc_hl_ss<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
-    let opcode = bus.read(cpu.pc.wrapping_sub(1));
+fn adc_hl_ss<B: Bus>(cpu: &mut Cpu, _bus: &mut B, opcode: u8) -> u8 {
     let pp = (opcode >> 4) & 0x03;
     let operand = get_pp(cpu, pp);
     adc16(cpu, operand);
     15
 }
 
-fn sbc_hl_ss<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
-    let opcode = bus.read(cpu.pc.wrapping_sub(1));
+fn sbc_hl_ss<B: Bus>(cpu: &mut Cpu, _bus: &mut B, opcode: u8) -> u8 {
     let pp = (opcode >> 4) & 0x03;
     let operand = get_pp(cpu, pp);
     sbc16(cpu, operand);
     15
 }
 
-fn ld_nn_ss<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
-    let opcode = bus.read(cpu.pc.wrapping_sub(1));
+fn ld_nn_ss<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8) -> u8 {
     let pp = (opcode >> 4) & 0x03;
     let lo = cpu.mem_read(bus, cpu.pc);
     cpu.pc = cpu.pc.wrapping_add(1);
@@ -108,8 +105,7 @@ fn ld_nn_ss<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
     20
 }
 
-fn ld_ss_nn<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
-    let opcode = bus.read(cpu.pc.wrapping_sub(1));
+fn ld_ss_nn<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8) -> u8 {
     let pp = (opcode >> 4) & 0x03;
     let lo = cpu.mem_read(bus, cpu.pc);
     cpu.pc = cpu.pc.wrapping_add(1);
@@ -124,7 +120,7 @@ fn ld_ss_nn<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
     20
 }
 
-fn neg<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn neg<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     let a = cpu.a();
     let result = 0u8.wrapping_sub(a);
     let s = result & 0x80 != 0;
@@ -142,49 +138,49 @@ fn neg<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
 /// T-states: the `ED` prefix fetch plus the opcode fetch) -- real silicon
 /// never traps on them, and software (copy protections, junk after a crash)
 /// can run them. Only the entries `install` overrides below do anything.
-pub(crate) fn undefined_ed<B: Bus>(_cpu: &mut Cpu, _bus: &mut B) -> u8 {
+pub(crate) fn undefined_ed<B: Bus>(_cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     8
 }
 
-fn retn<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn retn<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     cpu.pc = pop16(cpu, bus);
     cpu.memptr = cpu.pc;
     cpu.iff1 = cpu.iff2;
     14
 }
 
-fn reti<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn reti<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     cpu.pc = pop16(cpu, bus);
     cpu.memptr = cpu.pc;
     14
 }
 
-fn im0<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn im0<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     cpu.im = 0;
     8
 }
 
-fn im1<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn im1<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     cpu.im = 1;
     8
 }
 
-fn im2<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn im2<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     cpu.im = 2;
     8
 }
 
-fn ld_i_a<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn ld_i_a<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     cpu.i = cpu.a();
     9
 }
 
-fn ld_r_a<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn ld_r_a<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     cpu.r = cpu.a();
     9
 }
 
-fn ld_a_i<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn ld_a_i<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     let i = cpu.i;
     let carry = cpu.f() & FLAG_C != 0;
     cpu.set_a(i);
@@ -193,7 +189,7 @@ fn ld_a_i<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
     9
 }
 
-fn ld_a_r<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn ld_a_r<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     let r = cpu.r;
     let carry = cpu.f() & FLAG_C != 0;
     cpu.set_a(r);
@@ -202,7 +198,7 @@ fn ld_a_r<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
     9
 }
 
-fn rrd<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn rrd<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let addr = cpu.hl;
     cpu.memptr = addr.wrapping_add(1);
     let mem = cpu.mem_read(bus, addr);
@@ -227,7 +223,7 @@ fn rrd<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
     18
 }
 
-fn rld<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn rld<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let addr = cpu.hl;
     cpu.memptr = addr.wrapping_add(1);
     let mem = cpu.mem_read(bus, addr);
@@ -255,7 +251,7 @@ fn rld<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
 /// 0x70: the undocumented "IN (C)" / "IN F,(C)" -- reads the port and sets
 /// flags exactly like IN r,(C), but discards the value instead of storing it
 /// to any register.
-fn in_c<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn in_c<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     cpu.memptr = cpu.bc.wrapping_add(1);
     let val = cpu.io_read(bus, cpu.bc);
     let carry = cpu.f() & FLAG_C != 0;
@@ -274,7 +270,7 @@ fn in_c<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
 /// 0x71: the undocumented "OUT (C),0" -- writes a constant 0 to the port
 /// (the NMOS Z80 behavior; some CMOS variants write 0xFF instead). No flags
 /// affected.
-fn out_c_0<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn out_c_0<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     cpu.memptr = cpu.bc.wrapping_add(1);
     cpu.io_write(bus, cpu.bc, 0);
     12
@@ -285,8 +281,7 @@ fn out_c_0<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
 /// (never `reg_get`/`reg_set`'s DD/FD-aware H/L substitution) since ED
 /// instructions must not be affected by a leaked `active_index` from an
 /// (invalid but not unrepresentable in this dispatcher) preceding DD/FD.
-fn in_r_c<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
-    let opcode = bus.read(cpu.pc.wrapping_sub(1));
+fn in_r_c<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8) -> u8 {
     let r = (opcode >> 3) & 0x07;
     cpu.memptr = cpu.bc.wrapping_add(1);
     let val = cpu.io_read(bus, cpu.bc);
@@ -315,8 +310,7 @@ fn in_r_c<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
 
 /// OUT (C),r: writes the register selected by the opcode's `r` field to
 /// port `cpu.bc`. See `in_r_c` for why this bypasses `reg_get`/`reg_set`.
-fn out_c_r<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
-    let opcode = bus.read(cpu.pc.wrapping_sub(1));
+fn out_c_r<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8) -> u8 {
     let r = (opcode >> 3) & 0x07;
     let val = match r {
         0 => cpu.b(),

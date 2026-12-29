@@ -24,15 +24,14 @@ pub(crate) const fn install<B: Bus>(table: [Handler<B>; 256]) -> [Handler<B>; 25
 }
 
 /// Decodes the `ss` field (bits 4-5) shared by INC ss / DEC ss / ADD HL,ss
-/// from the opcode byte just consumed.
-fn ss_field<B: Bus>(cpu: &Cpu, bus: &mut B) -> u8 {
-    let opcode = bus.read(cpu.pc.wrapping_sub(1));
+/// from the opcode.
+fn ss_field(opcode: u8) -> u8 {
     (opcode >> 4) & 0x03
 }
 
 /// INC BC/DE/HL(or IX/IY)/SP -- 0x03/0x13/0x23/0x33. No flags affected.
-fn inc_ss<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
-    match ss_field(cpu, bus) {
+fn inc_ss<B: Bus>(cpu: &mut Cpu, _bus: &mut B, opcode: u8) -> u8 {
+    match ss_field(opcode) {
         0 => cpu.bc = cpu.bc.wrapping_add(1),
         1 => cpu.de = cpu.de.wrapping_add(1),
         2 => cpu.set_hl_or_index(cpu.hl_or_index().wrapping_add(1)),
@@ -43,8 +42,8 @@ fn inc_ss<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
 }
 
 /// DEC BC/DE/HL(or IX/IY)/SP -- 0x0B/0x1B/0x2B/0x3B. No flags affected.
-fn dec_ss<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
-    match ss_field(cpu, bus) {
+fn dec_ss<B: Bus>(cpu: &mut Cpu, _bus: &mut B, opcode: u8) -> u8 {
+    match ss_field(opcode) {
         0 => cpu.bc = cpu.bc.wrapping_sub(1),
         1 => cpu.de = cpu.de.wrapping_sub(1),
         2 => cpu.set_hl_or_index(cpu.hl_or_index().wrapping_sub(1)),
@@ -57,8 +56,8 @@ fn dec_ss<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
 /// ADD HL,ss (or ADD IX/IY,ss under a DD/FD prefix) -- 0x09/0x19/0x29/0x39.
 /// Dest and, for ss=2, the operand are both `hl_or_index()`. Only H, N, C
 /// are affected; S, Z, PV are left untouched.
-fn add_hl_ss<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
-    let ss = ss_field(cpu, bus);
+fn add_hl_ss<B: Bus>(cpu: &mut Cpu, _bus: &mut B, opcode: u8) -> u8 {
+    let ss = ss_field(opcode);
     let hl = cpu.hl_or_index();
     cpu.memptr = hl.wrapping_add(1);
     let operand = match ss {

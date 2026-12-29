@@ -17,8 +17,10 @@ pub(crate) enum IndexReg {
     Iy,
 }
 
-pub(crate) type Handler<B> = fn(&mut Cpu, &mut B) -> u8;
-pub(crate) type IndexedCbHandler<B> = fn(&mut Cpu, &mut B, d: i8) -> u8;
+/// A handler gets the opcode that selected it: the byte at `pc - 1` is what a data read sees, which on a machine with
+/// encrypted opcodes is another one.
+pub(crate) type Handler<B> = fn(&mut Cpu, &mut B, opcode: u8) -> u8;
+pub(crate) type IndexedCbHandler<B> = fn(&mut Cpu, &mut B, opcode: u8, d: i8) -> u8;
 
 /// Dispatch tables are generic over the bus type (`B: Bus`) rather than
 /// built once against `&mut dyn Bus` -- this lets `Cpu::step` take `&mut B`
@@ -68,17 +70,15 @@ const fn build_base_table<B: Bus>() -> [Handler<B>; 256] {
     base_stack_misc::install(table)
 }
 
-pub(crate) fn unimplemented<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
-    let opcode = bus.read(cpu.pc.wrapping_sub(1));
+pub(crate) fn unimplemented<B: Bus>(_cpu: &mut Cpu, _bus: &mut B, opcode: u8) -> u8 {
     panic!("unimplemented opcode 0x{opcode:02X}");
 }
 
-fn unimplemented_indexed_cb<B: Bus>(cpu: &mut Cpu, bus: &mut B, _d: i8) -> u8 {
-    let opcode = bus.read(cpu.pc.wrapping_sub(1));
+fn unimplemented_indexed_cb<B: Bus>(_cpu: &mut Cpu, _bus: &mut B, opcode: u8, _d: i8) -> u8 {
     panic!("unimplemented indexed CB opcode 0x{opcode:02X}");
 }
 
-fn nop<B: Bus>(_cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn nop<B: Bus>(_cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     4
 }
 
@@ -198,8 +198,7 @@ fn real_reg_set(cpu: &mut Cpu, idx: u8, val: u8) {
     }
 }
 
-fn ld_r_r<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
-    let opcode = bus.read(cpu.pc.wrapping_sub(1));
+fn ld_r_r<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8) -> u8 {
     let dest = (opcode >> 3) & 0x07;
     let src = opcode & 0x07;
 
@@ -350,8 +349,7 @@ fn or_a(cpu: &mut Cpu, val: u8) {
     cpu.set_a(result);
 }
 
-fn alu_a_r<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
-    let opcode = bus.read(cpu.pc.wrapping_sub(1));
+fn alu_a_r<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8) -> u8 {
     let op = (opcode >> 3) & 0x07;
     let src = opcode & 0x07;
 

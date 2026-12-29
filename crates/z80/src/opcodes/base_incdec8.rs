@@ -33,16 +33,14 @@ pub(crate) const fn install<B: Bus>(table: [Handler<B>; 256]) -> [Handler<B>; 25
 /// reg_get+reg_set, since those each independently call `indexed_addr` and
 /// would otherwise double-charge the displacement fetch and double-advance
 /// `pc` when composed back to back.
-fn inc_r<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
-    let opcode = bus.read(cpu.pc.wrapping_sub(1));
+fn inc_r<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8) -> u8 {
     let idx = (opcode >> 3) & 0x07;
     apply_incdec(cpu, bus, idx, true)
 }
 
 /// DEC r (0b00rrr101). Same register-field decoding and addressing as
 /// `inc_r`, mirrored for subtract-by-1.
-fn dec_r<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
-    let opcode = bus.read(cpu.pc.wrapping_sub(1));
+fn dec_r<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8) -> u8 {
     let idx = (opcode >> 3) & 0x07;
     apply_incdec(cpu, bus, idx, false)
 }
