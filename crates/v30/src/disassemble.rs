@@ -5,7 +5,8 @@
 //! - A segment prefix is part of the memory operand (`ds1:[iy]`), or stands in front where there is none to see
 //!   (`ds1: movbkb`).
 //! - An operation between two registers, or with a constant, has two encodings. The second one has the suffix `.s`
-//!   (`mov.s aw,cw`), so that the text says which bytes it came from.
+//!   (`mov.s aw,cw`), so that the text says which bytes it came from. The accumulator has short encodings of its own; the
+//!   general one has the suffix `.l` there (`add.l al,$05`).
 
 const BYTES: [&str; 8] = ["al", "cl", "dl", "bl", "ah", "ch", "dh", "bh"];
 const WORDS: [&str; 8] = ["aw", "cw", "dw", "bw", "sp", "bp", "ix", "iy"];
@@ -233,22 +234,35 @@ fn instruction(r: &mut Reader, prefixes: u8) -> Option<String> {
         0x80..=0x83 => {
             let m = r.u8()?;
             let rm = r.sized(m, w)?;
-            let short = if op >= 0x82 { ".s" } else { "" };
+            let short = match m & 0xC7 {
+                _ if op >= 0x82 => ".s",
+                0xC0 => ".l",
+                _ => "",
+            };
             format!("{}{short} {rm},{}", ALU[field(m)], r.imm(op == 0x81)?)
         }
         0x84..=0x87 => {
             let m = r.u8()?;
-            let name = if op < 0x86 { "test" } else { "xch" };
+            let name = match op {
+                0x84 | 0x85 => "test",
+                0x87 if m & 0xC7 == 0xC0 && m != 0xC0 => "xch.l",
+                _ => "xch",
+            };
             format!("{name} {},{}", r.rm(m, w)?, regs[field(m)])
         }
         0x88 | 0x89 => {
             let m = r.u8()?;
-            format!("mov {},{}", r.rm(m, w)?, regs[field(m)])
+            let long = if m == 0x06 { ".l" } else { "" };
+            format!("mov{long} {},{}", r.rm(m, w)?, regs[field(m)])
         }
         0x8A | 0x8B => {
             let m = r.u8()?;
-            let short = if m >= 0xC0 { ".s" } else { "" };
-            format!("mov{short} {},{}", regs[field(m)], r.rm(m, w)?)
+            let form = match m {
+                0x06 => ".l",
+                0xC0.. => ".s",
+                _ => "",
+            };
+            format!("mov{form} {},{}", regs[field(m)], r.rm(m, w)?)
         }
         0x8C | 0x8E => {
             let m = r.u8()?;
@@ -363,6 +377,7 @@ fn instruction(r: &mut Reader, prefixes: u8) -> Option<String> {
             let m = r.u8()?;
             let rm = r.sized(m, w)?;
             match field(m) {
+                0 if m == 0xC0 => format!("test.l {rm},{}", r.imm(w)?),
                 0 => format!("test {rm},{}", r.imm(w)?),
                 1 => format!("test.s {rm},{}", r.imm(w)?),
                 n => format!(

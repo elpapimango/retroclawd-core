@@ -387,7 +387,7 @@ fn disassembly() {
             {
                 t = rest;
             }
-            t.replacen(".s ", " ", 1)
+            t.replacen(".s ", " ", 1).replacen(".l ", " ", 1)
         };
         let name = bare(&case.name);
         let intel = name.split(' ').next().unwrap();
