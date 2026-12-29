@@ -338,6 +338,33 @@ impl<T: Timing> Cpu<T> {
             })
     }
 
+    /// One read cycle for an operand addressed relative to the PC, which is in program space.
+    pub(crate) fn bus_read_program_operand<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        addr: u32,
+        size: Size,
+    ) -> Result<u32, Fault> {
+        let fc = self.program_fc();
+        if size == Size::Word && addr & 1 != 0 {
+            return Err(Fault::Address {
+                addr,
+                write: false,
+                fc,
+                instruction: false,
+            });
+        }
+        self.flush_sync(bus);
+        self.clocks += self.timing.read(size, false);
+        bus.read_program_operand(addr & ADDR_MASK, size, fc)
+            .map_err(|_| Fault::Bus {
+                addr,
+                write: false,
+                fc,
+                instruction: false,
+            })
+    }
+
     /// One write cycle (4 clocks).
     pub(crate) fn bus_write<B: Bus>(
         &mut self,

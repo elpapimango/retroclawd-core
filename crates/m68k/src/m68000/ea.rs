@@ -14,6 +14,8 @@ pub(crate) enum Loc {
     D(usize),
     A(usize),
     Mem(u32),
+    /// Memory addressed relative to the PC: its reads are in program space (PRM 2.2.11, 2.2.12), and it is never written.
+    Program(u32),
     Imm(u32),
 }
 
@@ -86,11 +88,11 @@ impl<T: Timing> Cpu<T> {
                 2 => {
                     let base = self.pc.wrapping_add(2);
                     let d = sext16(self.extension(bus)? as u32);
-                    Loc::Mem(base.wrapping_add(d))
+                    Loc::Program(base.wrapping_add(d))
                 }
                 3 => {
                     let base = self.pc.wrapping_add(2);
-                    Loc::Mem(self.indexed(bus, base)?)
+                    Loc::Program(self.indexed(bus, base)?)
                 }
                 _ => match sz {
                     Sz::B => Loc::Imm(self.extension(bus)? as u32 & 0xFF),
@@ -127,6 +129,7 @@ impl<T: Timing> Cpu<T> {
             Loc::A(r) => self.an(r) & sz.mask(),
             Loc::Imm(v) => v,
             Loc::Mem(a) => self.read_mem(bus, a, sz)?,
+            Loc::Program(a) => self.read_program(bus, a, sz)?,
         })
     }
 
@@ -161,7 +164,9 @@ impl<T: Timing> Cpu<T> {
             Loc::D(r) => self.d[r] = (self.d[r] & !sz.mask()) | (v & sz.mask()),
             Loc::A(r) => self.set_an(r, v),
             Loc::Mem(a) => self.write_mem(bus, a, sz, v)?,
-            Loc::Imm(_) => unreachable!("an immediate is never a destination"),
+            Loc::Program(_) | Loc::Imm(_) => {
+                unreachable!("an immediate or PC-relative operand is never a destination")
+            }
         }
         Ok(())
     }
@@ -181,6 +186,25 @@ impl<T: Timing> Cpu<T> {
             Sz::L => {
                 let hi = self.bus_read(bus, addr, Size::Word, fc, false)?;
                 let lo = self.bus_read(bus, addr.wrapping_add(2), Size::Word, fc, false)?;
+                hi << 16 | lo
+            }
+        })
+    }
+
+    /// A read of `sz` at `addr`, an address relative to the PC: a long is two word cycles, high word first.
+    #[inline(always)]
+    pub(crate) fn read_program<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        addr: u32,
+        sz: Sz,
+    ) -> Result<u32, Fault> {
+        Ok(match sz {
+            Sz::B => self.bus_read_program_operand(bus, addr, Size::Byte)?,
+            Sz::W => self.bus_read_program_operand(bus, addr, Size::Word)?,
+            Sz::L => {
+                let hi = self.bus_read_program_operand(bus, addr, Size::Word)?;
+                let lo = self.bus_read_program_operand(bus, addr.wrapping_add(2), Size::Word)?;
                 hi << 16 | lo
             }
         })

@@ -170,6 +170,7 @@ impl<T: Timing> Cpu<T> {
     ) -> Result<(), Fault> {
         let mask = self.extension(bus)?;
         let (m, r) = src_field(op);
+        let mut program = false;
         let mut addr = if m == 3 {
             let a = self.an(r as usize);
             if a & 1 != 0 && mask != 0 {
@@ -178,16 +179,24 @@ impl<T: Timing> Cpu<T> {
             }
             a
         } else {
-            let Loc::Mem(a) = self.ea(bus, m, r, sz, false)? else {
-                unreachable!("decode accepts control modes and (An)+ only")
-            };
-            a
+            match self.ea(bus, m, r, sz, false)? {
+                Loc::Mem(a) => a,
+                Loc::Program(a) => {
+                    program = true;
+                    a
+                }
+                _ => unreachable!("decode accepts control modes and (An)+ only"),
+            }
         };
         for reg in 0..16 {
             if mask & (1 << reg) == 0 {
                 continue;
             }
-            let v = self.read_mem(bus, addr, sz)?;
+            let v = if program {
+                self.read_program(bus, addr, sz)?
+            } else {
+                self.read_mem(bus, addr, sz)?
+            };
             let v = if sz == Sz::W { sext16(v) } else { v };
             if reg >= 8 {
                 self.set_an(reg - 8, v);
@@ -196,8 +205,12 @@ impl<T: Timing> Cpu<T> {
             }
             addr = addr.wrapping_add(sz.bytes());
         }
-        let fc = self.data_fc();
-        self.bus_read(bus, addr, Size::Word, fc, false)?;
+        if program {
+            self.bus_read_program_operand(bus, addr, Size::Word)?;
+        } else {
+            let fc = self.data_fc();
+            self.bus_read(bus, addr, Size::Word, fc, false)?;
+        }
         if m == 3 {
             self.set_an(r as usize, addr);
         }
