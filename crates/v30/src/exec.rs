@@ -153,6 +153,7 @@ impl Cpu {
         self.segment = None;
         let mut repeat = None;
         let mut lock = false;
+        let start = self.ip;
         let opcode = loop {
             let byte = self.fetch_opcode(bus);
             match byte {
@@ -169,6 +170,10 @@ impl Cpu {
                     self.clocks += 2;
                 }
                 _ => break byte,
+            }
+            if self.ip == start {
+                // nothing but prefixes in the whole segment: the chip never gets out of it, the step has to
+                return byte;
             }
         };
         if is_string(opcode) {

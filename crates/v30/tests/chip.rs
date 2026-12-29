@@ -240,3 +240,16 @@ fn any_bytes_can_be_disassembled_and_run() {
         }
     }
 }
+
+#[test]
+fn a_segment_of_prefixes_does_not_hold_the_step() {
+    for prefix in [0x26, 0x2E, 0x36, 0x3E, 0x64, 0x65, 0xF0, 0xF2, 0xF3] {
+        let mut bus = Ram(vec![prefix; 0x10_0000]);
+        for mut cpu in [Cpu::new(), Cpu::new_v35(None)] {
+            for _ in 0..3 {
+                assert!(cpu.step(&mut bus, 500) > 0);
+            }
+            assert!(cpu.valid());
+        }
+    }
+}
