@@ -60,7 +60,7 @@ fn pop16<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u16 {
 
 // --- 0x18 JR e ---
 
-fn jr_e<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn jr_e<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let d = fetch_displacement(cpu, bus);
     cpu.pc = cpu.pc.wrapping_add(d as i16 as u16);
     cpu.memptr = cpu.pc;
@@ -69,8 +69,7 @@ fn jr_e<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
 
 // --- 0x20/0x28/0x30/0x38 JR cc,e ---
 
-fn jr_cc<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
-    let opcode = bus.read(cpu.pc.wrapping_sub(1));
+fn jr_cc<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8) -> u8 {
     let cc = (opcode >> 3) & 0x03;
     let d = fetch_displacement(cpu, bus);
     if condition_holds(cpu, cc) {
@@ -84,7 +83,7 @@ fn jr_cc<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
 
 // --- 0x10 DJNZ e ---
 
-fn djnz<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn djnz<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     cpu.set_b(cpu.b().wrapping_sub(1));
     // DJNZ's M1 is five T-states long; the extra one comes before the
     // displacement read.
@@ -101,7 +100,7 @@ fn djnz<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
 
 // --- 0xC3 JP nn ---
 
-fn jp_nn<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn jp_nn<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     cpu.pc = fetch_addr16(cpu, bus);
     cpu.memptr = cpu.pc;
     10
@@ -109,8 +108,7 @@ fn jp_nn<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
 
 // --- 0xC2/0xCA/0xD2/0xDA/0xE2/0xEA/0xF2/0xFA JP cc,nn ---
 
-fn jp_cc<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
-    let opcode = bus.read(cpu.pc.wrapping_sub(1));
+fn jp_cc<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8) -> u8 {
     let cc = (opcode >> 3) & 0x07;
     let addr = fetch_addr16(cpu, bus);
     cpu.memptr = addr; // taken or not
@@ -122,14 +120,14 @@ fn jp_cc<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
 
 // --- 0xE9 JP (HL)/(IX)/(IY) ---
 
-fn jp_hl<B: Bus>(cpu: &mut Cpu, _bus: &mut B) -> u8 {
+fn jp_hl<B: Bus>(cpu: &mut Cpu, _bus: &mut B, _opcode: u8) -> u8 {
     cpu.pc = cpu.hl_or_index();
     4
 }
 
 // --- 0xCD CALL nn ---
 
-fn call_nn<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn call_nn<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     let addr = fetch_addr16(cpu, bus);
     cpu.memptr = addr;
     let ret = cpu.pc;
@@ -140,8 +138,7 @@ fn call_nn<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
 
 // --- 0xC4/0xCC/0xD4/0xDC/0xE4/0xEC/0xF4/0xFC CALL cc,nn ---
 
-fn call_cc<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
-    let opcode = bus.read(cpu.pc.wrapping_sub(1));
+fn call_cc<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8) -> u8 {
     let cc = (opcode >> 3) & 0x07;
     let addr = fetch_addr16(cpu, bus);
     cpu.memptr = addr; // taken or not
@@ -157,7 +154,7 @@ fn call_cc<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
 
 // --- 0xC9 RET ---
 
-fn ret<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ret<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     cpu.pc = pop16(cpu, bus);
     cpu.memptr = cpu.pc;
     10
@@ -165,8 +162,7 @@ fn ret<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
 
 // --- 0xC0/0xC8/0xD0/0xD8/0xE0/0xE8/0xF0/0xF8 RET cc ---
 
-fn ret_cc<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
-    let opcode = bus.read(cpu.pc.wrapping_sub(1));
+fn ret_cc<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8) -> u8 {
     let cc = (opcode >> 3) & 0x07;
     if condition_holds(cpu, cc) {
         // RET cc's M1 is five T-states long; the extra one precedes the pops.
@@ -181,8 +177,7 @@ fn ret_cc<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
 
 // --- 0xC7/0xCF/0xD7/0xDF/0xE7/0xEF/0xF7/0xFF RST n ---
 
-fn rst<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
-    let opcode = bus.read(cpu.pc.wrapping_sub(1));
+fn rst<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8) -> u8 {
     let target = match opcode {
         0xC7 => 0x00,
         0xCF => 0x08,

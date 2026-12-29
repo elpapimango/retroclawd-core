@@ -15,6 +15,8 @@ pub struct Pulse {
 pub(crate) enum Event {
     Pulse(Pulse),
     Stop,
+    /// `Stop` on a 48K machine, nothing on any other (`TapePlayer::set_stop_48k`).
+    Stop48k,
 }
 
 /// A fully parsed tape: every EAR-line event, in order, from the moment
@@ -119,7 +121,7 @@ impl Tape {
                         level: pulse.level,
                     })
                 }
-                Event::Stop => Event::Stop,
+                Event::Stop | Event::Stop48k => *event,
             })
             .collect();
         Tape {
@@ -134,7 +136,7 @@ impl Tape {
             .iter()
             .map(|event| match event {
                 Event::Pulse(pulse) => u64::from(pulse.cycles),
-                Event::Stop => 0,
+                Event::Stop | Event::Stop48k => 0,
             })
             .sum()
     }
@@ -467,6 +469,41 @@ fn push_data_bit_pairs(
     }
 }
 
+/// A Direct Recording block (`0x15`): one bit a sample, the first in bit 7, 1 = high. Equal samples become one pulse.
+/// `level` is left at the last level played, not its opposite (the specification's rule for this block).
+fn push_direct_recording(
+    events: &mut Vec<Event>,
+    data: &[u8],
+    sample_cycles: u32,
+    used_bits_in_last_byte: u8,
+    level: &mut bool,
+) {
+    let last_bits = match used_bits_in_last_byte {
+        1..=8 => usize::from(used_bits_in_last_byte),
+        _ => 8,
+    };
+    let samples = (data.len() * 8).saturating_sub(8 - last_bits);
+    let mut run = 0u32;
+    for i in 0..samples {
+        let sample = data[i / 8] & (0x80 >> (i % 8)) != 0;
+        if run > 0 && sample != *level {
+            events.push(Event::Pulse(Pulse {
+                cycles: run,
+                level: *level,
+            }));
+            run = 0;
+        }
+        *level = sample;
+        run = run.saturating_add(sample_cycles);
+    }
+    if run > 0 {
+        events.push(Event::Pulse(Pulse {
+            cycles: run,
+            level: *level,
+        }));
+    }
+}
+
 /// Synthesizes the standard ROM loading pulse sequence for one block's
 /// raw bytes (`data[0]` is the flag byte; the header-vs-data pilot-tone
 /// pulse count is chosen from it, per the verified standard protocol --
@@ -577,7 +614,9 @@ fn skip_length_prefixed(
 /// Parses a `.tzx` file. Implements standard ROM blocks (`0x10`), turbo
 /// data blocks (`0x11`), the custom-loader pulse/data blocks seen in real
 /// `.cdt` media (`0x12` Pure Tone, `0x13` Pulse Sequence, `0x14` Pure
-/// Data), the pause/stop-tape control block (`0x20`), and the informational
+/// Data), Direct Recording (`0x15`), the pause/stop-tape control block
+/// (`0x20`), loops (`0x24`/`0x25`, played out into the timeline), "stop the
+/// tape if in 48K mode" (`0x2A`), "set signal level" (`0x2B`), and the informational
 /// blocks whose skip length is corroborated (Group Start/End `0x21`/`0x22`,
 /// Text description `0x30`, Message `0x31`, Archive info `0x32`, Hardware
 /// type `0x33`, Glue `0x5A`). Every other block ID -- including `0x34` and
@@ -595,7 +634,15 @@ pub fn parse_tzx(bytes: &[u8]) -> Result<Tape, Error> {
     let mut block_ends = Vec::new();
     let mut level = false;
     let mut pos = TZX_SIGNATURE.len() + 2; // skip signature + major/minor version bytes
+    // The open loop (they do not nest): where its body starts and how many more times it plays.
+    let mut open_loop: Option<(usize, u16)> = None;
+    let mut blocks_read = 0usize;
     while pos < bytes.len() {
+        // A loop around blocks without pulses adds no events, so the blocks read are bounded too.
+        blocks_read += 1;
+        if blocks_read > limit {
+            return Err(Error::TooManyPulses);
+        }
         // One block adds at most 65,535 pulses on top of those of its own bytes, so a check per block is enough.
         check_pulses(&events, 0, limit)?;
         let id = bytes[pos];
@@ -692,6 +739,27 @@ pub fn parse_tzx(bytes: &[u8]) -> Result<Tape, Error> {
                     push_pause(&mut events, ms_to_cycles(pause_ms), &mut level);
                 }
             }
+            0x15 => {
+                let sample_cycles = u32::from(read_u16_checked(bytes, pos)?);
+                let pause_ms = read_u16_checked(bytes, pos + 2)?;
+                let used_bits_in_last_byte = *bytes.get(pos + 4).ok_or(Error::TruncatedBlock)?;
+                let len = read_u24_checked(bytes, pos + 5)? as usize;
+                pos += 8;
+                let data = read_slice_checked(bytes, pos, len)?;
+                pos += len;
+                push_direct_recording(
+                    &mut events,
+                    data,
+                    sample_cycles,
+                    used_bits_in_last_byte,
+                    &mut level,
+                );
+                if pause_ms != 0 {
+                    // `push_pause` wants the level opposite to the last one played, for the closing edge.
+                    level = !level;
+                    push_pause(&mut events, ms_to_cycles(pause_ms), &mut level);
+                }
+            }
             0x20 => {
                 let pause_ms = read_u16_checked(bytes, pos)?;
                 pos += 2;
@@ -710,6 +778,33 @@ pub fn parse_tzx(bytes: &[u8]) -> Result<Tape, Error> {
                 pos += len;
             }
             0x22 => {}
+            0x24 => {
+                let plays = read_u16_checked(bytes, pos)?;
+                pos += 2;
+                open_loop = Some((pos, plays.saturating_sub(1)));
+            }
+            0x25 => match open_loop {
+                Some((start, left)) if left > 0 => {
+                    open_loop = Some((start, left - 1));
+                    pos = start;
+                }
+                _ => open_loop = None,
+            },
+            // `0x2A` and `0x2B` carry their own length (the specification's extension rule).
+            0x2A => {
+                let len = read_u32_checked(bytes, pos)? as usize;
+                pos += 4;
+                read_slice_checked(bytes, pos, len)?;
+                pos += len;
+                events.push(Event::Stop48k);
+            }
+            0x2B => {
+                let len = read_u32_checked(bytes, pos)? as usize;
+                pos += 4;
+                let data = read_slice_checked(bytes, pos, len)?;
+                pos += len;
+                level = *data.first().ok_or(Error::TruncatedBlock)? != 0;
+            }
             // Informational blocks that carry no pulses. Their skip lengths were
             // cross-checked in two independent real parsers (ep128emu's
             // `Tape_TZX` and Caprice32's `tape.cpp`), which agree exactly.
@@ -755,11 +850,8 @@ pub fn parse_tzx(bytes: &[u8]) -> Result<Tape, Error> {
 /// support -- `PZXT` (header, skipped beyond the version check), `PULS`
 /// (arbitrary pulse sequence), `DATA` (bit-encoded data via caller-defined
 /// pulse sequences per bit value), and `PAUS` (a single pause pulse) --
-/// plus `STOP` (stop-tape command), mapped to `Event::Stop` unconditionally
-/// regardless of its `flags` field's "only if 48K" nuance (not modeled --
-/// this crate has no machine-model concept at all, and stopping slightly
-/// more often than strictly necessary is harmless: playback simply resumes
-/// on the next `TapePlayer::play()` call). Every other block type is
+/// plus `STOP` (stop-tape command: flags 1 stops a 48K machine only, see
+/// `TapePlayer::set_stop_48k`). Every other block type is
 /// safely skipped using its own size prefix -- unlike `.tzx`, PZX's own
 /// block structure (tag + size + data) makes this always well-defined by
 /// design, so an unrecognized block is never an error here (matches the
@@ -808,7 +900,10 @@ pub fn parse_pzx(bytes: &[u8]) -> Result<Tape, Error> {
                     level: raw & 0x8000_0000 != 0,
                 }));
             }
-            STOP => events.push(Event::Stop),
+            STOP => events.push(match read_u16_checked(data, 0) {
+                Ok(1) => Event::Stop48k,
+                _ => Event::Stop,
+            }),
             _ => {} // unrecognized block: safely skipped, already advanced past above.
         }
     }
@@ -1456,6 +1551,11 @@ pub fn write_tzx(tape: &Tape) -> Vec<u8> {
                 out.extend_from_slice(&0u16.to_le_bytes());
                 line_level = false;
             }
+            Event::Stop48k => {
+                flush(&mut out, &mut pending);
+                out.push(0x2A);
+                out.extend_from_slice(&0u32.to_le_bytes());
+            }
         }
     }
     flush(&mut out, &mut pending);
@@ -1550,7 +1650,7 @@ pub fn write_voc(tape: &Tape, sample_rate: u32) -> Result<Vec<u8>, WriteVocError
                 }
                 current_level = !current_level;
             }
-            Event::Stop => {
+            Event::Stop | Event::Stop48k => {
                 // Stop events can't be represented in VOC format
                 return Err(WriteVocError::UnsupportedEvent);
             }
@@ -1662,6 +1762,7 @@ pub struct TapePlayer {
     cycles_into_current: u32,
     playing: bool,
     speed_multiplier: u32,
+    stop_48k: bool,
 }
 
 /// A `TapePlayer`'s playback position, for save states -- deliberately
@@ -1695,7 +1796,14 @@ impl TapePlayer {
             cycles_into_current: 0,
             playing: false,
             speed_multiplier: 1,
+            stop_48k: false,
         }
+    }
+
+    /// Whether this is a 48K Spectrum, where the tape's "stop if in 48K mode" points stop it. Off at first; not part of
+    /// the saved position, since it belongs to the machine.
+    pub fn set_stop_48k(&mut self, on: bool) {
+        self.stop_48k = on;
     }
 
     /// This player's own playback position, for save states.
@@ -1775,13 +1883,15 @@ impl TapePlayer {
                 pulse.level,
                 pulse.cycles.saturating_sub(self.cycles_into_current),
             ),
-            Event::Stop => return None,
+            Event::Stop | Event::Stop48k => return None,
         };
 
         let mut idx = self.position + 1;
         while let Some(event) = self.tape.events.get(idx) {
             match event {
                 Event::Stop => return Some(remaining),
+                Event::Stop48k if self.stop_48k => return Some(remaining),
+                Event::Stop48k => idx += 1,
                 Event::Pulse(pulse) => {
                     if pulse.level != level {
                         return Some(remaining);
@@ -1805,7 +1915,8 @@ impl TapePlayer {
         let mut remaining = cycles.saturating_mul(self.speed_multiplier);
         while remaining > 0 && !self.finished() {
             match self.tape.events[self.position] {
-                Event::Stop => {
+                Event::Stop48k if !self.stop_48k => self.position += 1,
+                Event::Stop | Event::Stop48k => {
                     // Playback halts here until `play` is called again --
                     // advance past the marker now, so resuming doesn't
                     // immediately re-trigger the same stop.
@@ -1840,7 +1951,7 @@ impl TapePlayer {
         }
         match self.tape.events[self.position] {
             Event::Pulse(pulse) => pulse.level,
-            Event::Stop => true,
+            Event::Stop | Event::Stop48k => true,
         }
     }
 
@@ -3362,7 +3473,7 @@ mod tests {
             .iter()
             .filter_map(|event| match event {
                 Event::Pulse(pulse) => Some((pulse.cycles, pulse.level)),
-                Event::Stop => None,
+                Event::Stop | Event::Stop48k => None,
             })
             .collect()
     }
@@ -3673,5 +3784,107 @@ mod tests {
         let data_len_at = cut.len() - 400 - 4;
         cut[data_len_at..data_len_at + 4].copy_from_slice(&claimed);
         assert_eq!(pulses_of(&parse_wav(&cut).unwrap()).len(), 2);
+    }
+
+    fn tzx(body: &[u8]) -> Vec<u8> {
+        let mut bytes = TZX_SIGNATURE.to_vec();
+        bytes.extend_from_slice(&[1, 20]);
+        bytes.extend_from_slice(body);
+        bytes
+    }
+
+    fn pulses(tape: &Tape) -> Vec<(u32, bool)> {
+        let pulse = |e: &Event| match e {
+            Event::Pulse(p) => Some((p.cycles, p.level)),
+            _ => None,
+        };
+        tape.events.iter().filter_map(pulse).collect()
+    }
+
+    #[test]
+    fn a_direct_recording_joins_equal_samples_and_leaves_the_last_level() {
+        // 79 T-states a sample, no pause, 4 bits used of the last byte: 1110 0101 0011, then a pure tone of one pulse.
+        let body = [
+            0x15,
+            79,
+            0,
+            0,
+            0,
+            4,
+            2,
+            0,
+            0,
+            0b1110_0101,
+            0b0011_1111,
+            0x12,
+            100,
+            0,
+            1,
+            0,
+        ];
+        let tape = parse_tzx(&tzx(&body)).unwrap();
+        let expected = [
+            (3 * 79, true),
+            (2 * 79, false),
+            (79, true),
+            (79, false),
+            (79, true),
+            (2 * 79, false),
+            (2 * 79, true),
+            (100, true), // the next pulse starts at the last level played
+        ];
+        assert_eq!(pulses(&tape), expected);
+    }
+
+    #[test]
+    fn a_direct_recording_that_ends_low_gets_its_closing_edge_before_the_pause() {
+        let tape = parse_tzx(&tzx(&[0x15, 79, 0, 2, 0, 8, 1, 0, 0, 0xF0])).unwrap();
+        let ms = ms_to_cycles(1);
+        let expected = [(4 * 79, true), (4 * 79, false), (ms, true), (ms + 1, false)];
+        assert_eq!(pulses(&tape), expected);
+    }
+
+    #[test]
+    fn a_loop_plays_its_blocks_the_given_number_of_times() {
+        // Three times two pulses, then one pulse behind the loop.
+        let body = [0x24, 3, 0, 0x13, 2, 10, 0, 20, 0, 0x25, 0x13, 1, 30, 0];
+        let tape = parse_tzx(&tzx(&body)).unwrap();
+        let cycles: Vec<u32> = pulses(&tape).iter().map(|p| p.0).collect();
+        assert_eq!(cycles, [10, 20, 10, 20, 10, 20, 30]);
+    }
+
+    #[test]
+    fn a_loop_around_nothing_ends() {
+        let mut body = vec![0x24, 0xFF, 0xFF];
+        body.extend(std::iter::repeat_n(0x22, 2000));
+        body.push(0x25);
+        assert_eq!(parse_tzx(&tzx(&body)), Err(Error::TooManyPulses));
+    }
+
+    #[test]
+    fn set_signal_level_gives_the_next_pulse_its_level() {
+        let body = [0x2B, 1, 0, 0, 0, 1, 0x12, 100, 0, 1, 0];
+        assert_eq!(pulses(&parse_tzx(&tzx(&body)).unwrap()), [(100, true)]);
+    }
+
+    #[test]
+    fn stop_if_48k_stops_a_48k_machine_only() {
+        let body = [0x12, 100, 0, 1, 0, 0x2A, 0, 0, 0, 0, 0x12, 100, 0, 1, 0];
+        let tape = parse_tzx(&tzx(&body)).unwrap();
+        assert_eq!(parse_tzx(&write_tzx(&tape)), Ok(tape.clone()));
+        for on_48k in [false, true] {
+            let mut player = TapePlayer::new(tape.clone());
+            player.set_stop_48k(on_48k);
+            player.play();
+            player.tick(150);
+            assert_eq!(player.playback_state().playing, !on_48k);
+            player.play();
+            player.tick(200);
+            assert!(player.finished());
+        }
+        // The same mark in a .pzx: STOP with flags 1.
+        let mut pzx = b"PZXT\x02\0\0\0\x01\0STOP\x02\0\0\0".to_vec();
+        pzx.extend_from_slice(&[1, 0]);
+        assert_eq!(parse_pzx(&pzx).unwrap().events, [Event::Stop48k]);
     }
 }

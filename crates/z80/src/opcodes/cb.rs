@@ -4,8 +4,7 @@ use crate::cpu::{Cpu, FLAG_C};
 
 /// 0x00-0x3F: rotate/shift group. Sub-op = (opcode >> 3) & 7, register field
 /// = opcode & 7 (standard B,C,D,E,H,L,(HL),A encoding via reg_get/reg_set).
-fn rotate_shift<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
-    let opcode = bus.read(cpu.pc.wrapping_sub(1));
+fn rotate_shift<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8) -> u8 {
     let subop = (opcode >> 3) & 0x07;
     let idx = opcode & 0x07;
 
@@ -39,8 +38,7 @@ fn rotate_shift<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
 }
 
 /// 0x40-0x7F: BIT b,r. Tests bit b of r without writing it back.
-fn bit<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
-    let opcode = bus.read(cpu.pc.wrapping_sub(1));
+fn bit<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8) -> u8 {
     let b = (opcode >> 3) & 0x07;
     let idx = opcode & 0x07;
 
@@ -66,8 +64,7 @@ fn bit<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
 }
 
 /// 0x80-0xBF: RES b,r. Clears bit b of r. No flags affected.
-fn res<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
-    let opcode = bus.read(cpu.pc.wrapping_sub(1));
+fn res<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8) -> u8 {
     let b = (opcode >> 3) & 0x07;
     let idx = opcode & 0x07;
 
@@ -78,8 +75,7 @@ fn res<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
 }
 
 /// 0xC0-0xFF: SET b,r. Sets bit b of r. No flags affected.
-fn set<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
-    let opcode = bus.read(cpu.pc.wrapping_sub(1));
+fn set<B: Bus>(cpu: &mut Cpu, bus: &mut B, opcode: u8) -> u8 {
     let b = (opcode >> 3) & 0x07;
     let idx = opcode & 0x07;
 

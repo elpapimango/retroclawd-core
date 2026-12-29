@@ -31,17 +31,17 @@ fn ld_block<B: Bus>(cpu: &mut Cpu, bus: &mut B, delta: i16) -> bool {
     bc_nonzero
 }
 
-fn ldi<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ldi<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     ld_block(cpu, bus, 1);
     16
 }
 
-fn ldd<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ldd<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     ld_block(cpu, bus, -1);
     16
 }
 
-fn ldir<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ldir<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     if ld_block(cpu, bus, 1) {
         cpu.pc = cpu.pc.wrapping_sub(2);
         cpu.memptr = cpu.pc.wrapping_add(1); // repeating: PC + 1, PC = the instruction's address
@@ -51,7 +51,7 @@ fn ldir<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
     }
 }
 
-fn lddr<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn lddr<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     if ld_block(cpu, bus, -1) {
         cpu.pc = cpu.pc.wrapping_sub(2);
         cpu.memptr = cpu.pc.wrapping_add(1);
@@ -89,17 +89,17 @@ fn cp_block<B: Bus>(cpu: &mut Cpu, bus: &mut B, delta: i16) -> bool {
     bc_nonzero && !z
 }
 
-fn cpi<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn cpi<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     cp_block(cpu, bus, 1);
     16
 }
 
-fn cpd<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn cpd<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     cp_block(cpu, bus, -1);
     16
 }
 
-fn cpir<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn cpir<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     if cp_block(cpu, bus, 1) {
         cpu.pc = cpu.pc.wrapping_sub(2);
         cpu.memptr = cpu.pc.wrapping_add(1);
@@ -109,7 +109,7 @@ fn cpir<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
     }
 }
 
-fn cpdr<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn cpdr<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     if cp_block(cpu, bus, -1) {
         cpu.pc = cpu.pc.wrapping_sub(2);
         cpu.memptr = cpu.pc.wrapping_add(1);
@@ -158,17 +158,17 @@ fn in_block<B: Bus>(cpu: &mut Cpu, bus: &mut B, delta: i16) -> bool {
     new_b != 0
 }
 
-fn ini<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ini<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     in_block(cpu, bus, 1);
     16
 }
 
-fn ind<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn ind<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     in_block(cpu, bus, -1);
     16
 }
 
-fn inir<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn inir<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     if in_block(cpu, bus, 1) {
         cpu.pc = cpu.pc.wrapping_sub(2);
         21
@@ -177,7 +177,7 @@ fn inir<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
     }
 }
 
-fn indr<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn indr<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     if in_block(cpu, bus, -1) {
         cpu.pc = cpu.pc.wrapping_sub(2);
         21
@@ -220,17 +220,17 @@ fn out_block<B: Bus>(cpu: &mut Cpu, bus: &mut B, delta: i16) {
     apply_alu_flags(cpu, flags, new_b);
 }
 
-fn outi<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn outi<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     out_block(cpu, bus, 1);
     16
 }
 
-fn outd<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn outd<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     out_block(cpu, bus, -1);
     16
 }
 
-fn otir<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn otir<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     out_block(cpu, bus, 1);
     if cpu.b() != 0 {
         cpu.pc = cpu.pc.wrapping_sub(2);
@@ -240,7 +240,7 @@ fn otir<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
     }
 }
 
-fn otdr<B: Bus>(cpu: &mut Cpu, bus: &mut B) -> u8 {
+fn otdr<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     out_block(cpu, bus, -1);
     if cpu.b() != 0 {
         cpu.pc = cpu.pc.wrapping_sub(2);
