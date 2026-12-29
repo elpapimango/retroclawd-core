@@ -15,4 +15,5 @@ w65c816 = { package = "rc-w65c816", path = "../w65c816" }
 z80 = { package = "rc-z80", path = "../z80" }
 m68k = { package = "rc-m68k", path = "../m68k" }
 sh2 = { package = "rc-sh2", path = "../sh2" }
+v30 = { package = "rc-v30", path = "../v30" }
 gsu = { package = "rc-gsu", path = "../gsu" }

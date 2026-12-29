@@ -1,0 +1,18 @@
+[package]
+name = "rc-v30"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/elpapimango/retroclawd-core"
+readme = "../../README.md"
+description = "NEC V30 (uPD70116) and V35 (uPD70330) CPU cores: the 8086-compatible processors of many arcade boards, with a disassembler"
+
+[lib]
+name = "v30"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+bincode = { version = "2", features = ["serde"] }
+flate2 = "1"

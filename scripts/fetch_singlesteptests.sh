@@ -2,12 +2,26 @@
 # Fetches a SingleStepTests suite (never committed) into a folder of your own.
 #   scripts/fetch_singlesteptests.sh 65816 /path/to/sst65816     (then RC_SST_65816=/path/to/sst65816 cargo test --release ...)
 #   scripts/fetch_singlesteptests.sh spc700 /path/to/sstspc700
+#   scripts/fetch_singlesteptests.sh v30 /path/to/sstv30       (its folders core and interrupts)
 # 65816 is about 3.3 GB: 512 files (an opcode in each of emulation and native mode).
 set -euo pipefail
-suite=${1:?suite: 65816 or spc700}
+suite=${1:?suite: 65816, spc700 or v30}
 dir=${2:?folder}
 mkdir -p "$dir"
 cd "$dir"
+if [ "$suite" = v30 ]; then
+  # pinned: the files are the MOO format, version 1.2
+  commit=2ba1d259fa3fc9a334f2825595454d7fc70e539a
+  for part in core:core tin_instruction:interrupts; do
+    from=v1/full/${part%%:*} to=${part##*:}
+    mkdir -p "$to"
+    curl -sf --retry 3 "https://api.github.com/repos/SingleStepTests/v30/contents/$from?ref=$commit" |
+      grep -o '"name": "[^"]*\.MOO\.gz"' | cut -d'"' -f4 |
+      xargs -P 8 -I{} sh -c '[ -s "'"$to"'/{}" ] || curl -sf --retry 3 -o "'"$to"'/{}" "https://raw.githubusercontent.com/SingleStepTests/v30/'"$commit/$from"'/{}"'
+    echo "done: $(ls "$to" | wc -l) files in $dir/$to"
+  done
+  exit
+fi
 case "$suite" in
   65816) names=$(for i in $(seq 0 255); do h=$(printf '%02x' "$i"); echo "$h.e.json"; echo "$h.n.json"; done); path=v1 ;;
   spc700) names=$(for i in $(seq 0 255); do printf '%02x.json\n' "$i"; done); path=v1 ;;
