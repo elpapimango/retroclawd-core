@@ -234,6 +234,17 @@ fn parse_with(bytes: &[u8], lenient: bool) -> Result<(Cartridge, Vec<String>), E
             bytes[offset + 2],
             bytes[offset + 3],
         ];
+        // Some dumps begin with an empty RIFF format chunk: no page, nothing to keep.
+        if &id == b"fmt " {
+            let length = u32::from_le_bytes([
+                bytes[offset + 4],
+                bytes[offset + 5],
+                bytes[offset + 6],
+                bytes[offset + 7],
+            ]) as usize;
+            offset = offset.saturating_add(CHUNK_HEADER_SIZE + length);
+            continue;
+        }
         if id[0] != b'c' || id[1] != b'b' || !id[2].is_ascii_digit() || !id[3].is_ascii_digit() {
             return Err(Error::InvalidChunkId(id));
         }
@@ -399,6 +410,18 @@ mod tests {
             parse(&truncated_page),
             Err(Error::TruncatedPage { bank: 1, .. })
         ));
+    }
+
+    #[test]
+    fn a_format_chunk_is_passed_over() {
+        let mut with = image(&[(2, &[7, 8])]);
+        with.splice(12..12, *b"fmt \0\0\0\0");
+        let size = with.len() as u32 - 8;
+        with[4..8].copy_from_slice(&size.to_le_bytes());
+        assert_eq!(
+            parse(&with).unwrap(),
+            parse(&image(&[(2, &[7, 8])])).unwrap()
+        );
     }
 
     fn rejects_duplicate_and_out_of_range_ids() {
