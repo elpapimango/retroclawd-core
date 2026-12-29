@@ -95,6 +95,17 @@ pub trait Bus {
     /// One read cycle; a word or long is big-endian, a byte comes back in the low 8 bits. An `Err` is a bus error. The
     /// 68020+ engine restores no registers for one before the 68030.
     fn read(&mut self, addr: u32, size: Size, fc: FunctionCode) -> Result<u32, BusFault>;
+    /// 68000 engine only. A read cycle for an operand addressed relative to the PC: like an instruction fetch it is in
+    /// program space (`fc` 2 or 6), but what is read is data. A machine that treats fetches differently from operands
+    /// overrides it; the default is a plain `read`.
+    fn read_program_operand(
+        &mut self,
+        addr: u32,
+        size: Size,
+        fc: FunctionCode,
+    ) -> Result<u32, BusFault> {
+        self.read(addr, size, fc)
+    }
     /// One write cycle; a byte write uses the low 8 bits of `value`.
     fn write(
         &mut self,

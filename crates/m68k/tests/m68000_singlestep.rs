@@ -208,6 +208,45 @@ fn expected_events(case: &Case) -> Vec<Event> {
     out
 }
 
+/// The data marks a PC-relative operand's reads as data space; the manuals say program space (`singlestep-expected.md`).
+/// Changes the function code of those reads, and the one an address error on such a read stacks, and nothing else.
+fn put_pc_relative_reads_in_program_space(case: &mut Case) {
+    let op = u16::from_str_radix(&case.name[..4], 16).unwrap_or(0);
+    // in the shifts the same bits name a register
+    let shift_of_a_register = op >> 12 == 0xE && op & 0xC0 != 0xC0;
+    if op & 0x3E != 0x3A || shift_of_a_register {
+        return;
+    }
+    // operands are read before anything is written; what is read after a write is a vector
+    for t in &mut case.transactions {
+        match (t[0].as_str(), t[2].as_u64()) {
+            (Some("w" | "t"), _) => break,
+            (Some("r"), Some(fc @ (1 | 5))) => t[2] = (fc + 1).into(),
+            _ => {}
+        }
+    }
+    // the 7-word frame of an address error: its first word holds R/W (bit 4) and the function code
+    let ssp = case.expected.ssp;
+    let supervisor_sp = case.initial.ssp;
+    let read = |c: &Case, a: u32| {
+        let found = c.expected.ram.iter().find(|(at, _)| *at == a);
+        found.map_or(0, |&(_, v)| v)
+    };
+    let status = read(case, ssp + 1);
+    if supervisor_sp.wrapping_sub(ssp) == 14 && status & 0x10 != 0 && matches!(status & 7, 1 | 5) {
+        for (at, v) in &mut case.expected.ram {
+            if *at == ssp + 1 {
+                *v += 1;
+            }
+        }
+        for t in &mut case.transactions {
+            if t[0] == "w" && t[3] == ssp {
+                t[5] = (t[5].as_u64().unwrap_or(0) + 1).into();
+            }
+        }
+    }
+}
+
 /// Runs one case; `Err` names the first mismatch.
 fn run(case: &Case, compare_bus: bool) -> Result<(), String> {
     let init = &case.initial;
@@ -357,7 +396,10 @@ fn run_file(file: &str) {
         );
         return;
     };
-    let cases: Vec<Case> = serde_json::from_reader(GzDecoder::new(f)).expect("parse test file");
+    let mut cases: Vec<Case> = serde_json::from_reader(GzDecoder::new(f)).expect("parse test file");
+    cases
+        .iter_mut()
+        .for_each(put_pc_relative_reads_in_program_space);
     let compare_bus = std::env::var("RC_SST_BUS").map_or(true, |v| v != "0");
     // RC_SST_PRINT=<n> prints the first n failures of each file (any other value: all of them).
     let print_max = std::env::var("RC_SST_PRINT")

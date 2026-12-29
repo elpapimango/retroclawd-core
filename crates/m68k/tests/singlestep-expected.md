@@ -37,6 +37,14 @@ measurement is available here. SUBQ.L to an address register takes 8 too (the sa
 `ADDQ.W` to an address register stays at 8 (the data and the table agree; FinalBurn Neo takes 4 there).
 `classify` accepts exactly `clocks 8 want 6` on those opcodes.
 
+## PC-relative operands are read in program space (the data is changed before the comparison)
+
+The data gives reads of a `(d16,PC)` or `(d8,PC,Xn)` operand the function code of data space (1 or 5). The *Programmer's
+Reference Manual* 2.2.11 and 2.2.12 and the *User's Manual* put them in program space (2 or 6), and so does MAME. On
+Capcom's CPS2 board the two spaces return different words (the program is decrypted, data is not), and its games only
+run with program space. `put_pc_relative_reads_in_program_space` changes that code in the data, and the copy of it that
+an address error on such a read stacks; everything else about these cases is compared as it is. (2026-12-29)
+
 ## Bad upstream data (2 cases)
 
 `e502 [ASL.b Q, D2] 1583` and `e502 [ASL.b Q, D2] 1761`: a byte-sized shift whose expected D2 has changed upper

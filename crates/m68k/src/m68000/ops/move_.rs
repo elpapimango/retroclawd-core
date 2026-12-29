@@ -104,7 +104,7 @@ impl<T: Timing> Cpu<T> {
     /// The control address LEA and PEA compute; the indexed modes take 2 clocks more here than for an operand.
     fn control_address<B: Bus>(&mut self, bus: &mut B, op: u16) -> Result<u32, Fault> {
         let (m, r) = src_field(op);
-        let Loc::Mem(a) = self.ea(bus, m, r, Sz::L, false)? else {
+        let (Loc::Mem(a) | Loc::Program(a)) = self.ea(bus, m, r, Sz::L, false)? else {
             unreachable!("decode only accepts control modes")
         };
         if indexed(m, r) {
@@ -120,7 +120,7 @@ impl<T: Timing> Cpu<T> {
         op: u16,
     ) -> Result<u32, Fault> {
         let (m, r) = field::<E>(op);
-        let Loc::Mem(a) = self.ea(bus, m, r, Sz::L, false)? else {
+        let (Loc::Mem(a) | Loc::Program(a)) = self.ea(bus, m, r, Sz::L, false)? else {
             unreachable!("decode only accepts control modes")
         };
         if indexed(m, r) {
