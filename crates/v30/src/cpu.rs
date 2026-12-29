@@ -187,6 +187,15 @@ impl Cpu {
         cpu
     }
 
+    /// Whether the values are ones the processor can hold between two steps, for a state that was loaded: others could
+    /// make a step panic or never end.
+    pub fn valid(&self) -> bool {
+        let segments = [self.segment, self.suspended.and_then(|s| s.segment)];
+        segments.iter().flatten().all(|&n| n < 4)
+            && (0..=QUEUE).contains(&self.queue)
+            && self.v35.as_ref().is_none_or(|v| v.valid())
+    }
+
     pub fn reset(&mut self) {
         let decode = self.v35.take().map(|v| v.decode);
         *self = match decode {
@@ -609,4 +618,32 @@ impl Cpu {
 #[inline]
 pub(crate) fn address(segment: u16, offset: u16) -> u32 {
     (u32::from(segment) << 4).wrapping_add(u32::from(offset)) & 0xF_FFFF
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_processor_with_values_it_cannot_hold_is_not_valid() {
+        let suspended = |segment| Suspended {
+            repeat: Repeat::Zero,
+            opcode: 0xA5,
+            segment,
+            next: 0,
+            again: 0,
+        };
+        let with = |change: &dyn Fn(&mut Cpu)| {
+            let mut cpu = Cpu::new_v35(Some(&[0x90; 256]));
+            change(&mut cpu);
+            cpu.valid()
+        };
+        assert!(Cpu::new().valid());
+        assert!(with(&|_| {}));
+        assert!(with(&|c| c.suspended = Some(suspended(Some(3)))));
+        assert!(!with(&|c| c.suspended = Some(suspended(Some(4)))));
+        assert!(!with(&|c| c.segment = Some(4)));
+        assert!(!with(&|c| c.queue = QUEUE + 1));
+        assert!(!with(&|c| c.queue = i32::MIN));
+    }
 }

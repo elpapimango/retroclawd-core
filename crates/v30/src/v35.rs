@@ -97,6 +97,9 @@ impl Timer {
     }
 }
 
+/// The most input clocks a timer runs: a full count at the slowest rates.
+const LONGEST: i64 = 8 * 128 * 0xFFFF;
+
 /// The on-chip part of the V35.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct V35 {
@@ -143,6 +146,20 @@ impl V35 {
         v.sfr[IDB] = 0xFF;
         v.set_processor_control(0x4E);
         v
+    }
+
+    /// Whether the values are ones the chip can hold.
+    pub(crate) fn valid(&self) -> bool {
+        self.decode.as_ref().is_none_or(|d| d.len() == 256)
+            && self.ram.len() == 256
+            && self.sfr.len() == 256
+            && self.bank < 8
+            && self.priority.iter().all(|&p| p < 8)
+            && matches!(self.divider, 2 | 4 | 8)
+            && self
+                .timers
+                .iter()
+                .all(|t| (0..=LONGEST).contains(&t.left) && (0..=LONGEST).contains(&t.period))
     }
 
     /// Input clocks to one clock of the processor: 2, 4 or 8, by the PRC register.
@@ -452,5 +469,34 @@ impl V35 {
         let set = self.sfr[at] & mask != 0;
         self.sfr[at] &= !mask;
         set
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_chip_with_values_it_cannot_hold_is_not_valid() {
+        let with = |change: &dyn Fn(&mut V35)| {
+            let mut v = V35::new(Some(&[0x90; 256]));
+            change(&mut v);
+            v.valid()
+        };
+        assert!(with(&|_| {}));
+        // the longest a program can set
+        assert!(with(&|v| {
+            v.set_word(MD0, 0xFFFF);
+            v.sfr[TMC0] = 0xC0;
+            v.start_timer0();
+        }));
+        assert!(!with(&|v| v.divider = 0));
+        assert!(!with(&|v| v.bank = 8));
+        assert!(!with(&|v| v.priority[5] = 8));
+        assert!(!with(&|v| v.timers[0].period = -1));
+        assert!(!with(&|v| v.timers[0].left = i64::MIN));
+        assert!(!with(&|v| v.ram.truncate(255)));
+        assert!(!with(&|v| v.sfr.clear()));
+        assert!(!with(&|v| v.decode = Some(vec![0])));
     }
 }
