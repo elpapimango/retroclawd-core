@@ -1,4 +1,4 @@
-use super::{Handler, IndexReg, indexed_addr, reg_set};
+use super::{Handler, IndexReg, reg_set};
 use crate::Bus;
 use crate::cpu::Cpu;
 
@@ -179,14 +179,24 @@ fn ld_hl_ind_n<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
     // displacement byte as data and consume the real `n` as the
     // displacement, silently swapping the two. So the address is resolved
     // first here, then the immediate.
-    let addr = match cpu.active_index {
-        None => cpu.hl,
-        Some(IndexReg::Ix) => indexed_addr(cpu, bus, cpu.ix),
-        Some(IndexReg::Iy) => indexed_addr(cpu, bus, cpu.iy),
+    let base = match cpu.active_index {
+        None => {
+            let n = fetch_imm8(cpu, bus);
+            cpu.mem_write(bus, cpu.hl, n);
+            return 10;
+        }
+        Some(IndexReg::Ix) => cpu.ix,
+        Some(IndexReg::Iy) => cpu.iy,
     };
+    // Not `indexed_addr`: here the address is worked out while `n` is read, which leaves 2 of the 5 clocks it takes elsewhere
+    // (4 + 4 + 3 + 5 + 3 = 19 in the manual).
+    let d = fetch_imm8(cpu, bus) as i8;
     let n = fetch_imm8(cpu, bus);
+    bus.advance_tstates(2);
+    let addr = base.wrapping_add(d as i16 as u16);
+    cpu.memptr = addr;
     cpu.mem_write(bus, addr, n);
-    10
+    10 + 5
 }
 
 fn ld_a_n<B: Bus>(cpu: &mut Cpu, bus: &mut B, _opcode: u8) -> u8 {
@@ -536,10 +546,7 @@ mod tests {
 
         let cycles = cpu.step(&mut bus);
 
-        // 4 (DD prefix) + 10 (base LD (HL),n cost) + 8 (indexed_addr's
-        // flat displacement/address-calc charge) = 22 T-states under this
-        // core's dispatch model.
-        assert_eq!(cycles, 22);
+        assert_eq!(cycles, 19);
         assert_eq!(bus.read(0x8005), 0x7F);
         assert_eq!(cpu.pc, 4);
     }
