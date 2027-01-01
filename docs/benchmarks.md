@@ -53,7 +53,7 @@ The rest is Windows (starting the fifteen processes) and the benchmark's own loo
 ## Reference table
 
 2026-12-08, AMD Ryzen 9 5900HX, Windows 11, rustc 1.100.0, web browser running.
-The `v30` rows are of 2026-12-29. The `gsu` rows are of 2026-12-24: 0.2.0 counts clocks and has the code cache, which 0.1.0 (150 to 170 MIPS) did not.
+The `v30` rows are of 2026-12-29, the `sm83` rows of 2026-12-31. The `gsu` rows are of 2026-12-24: 0.2.0 counts clocks and has the code cache, which 0.1.0 (150 to 170 MIPS) did not.
 
 ```
 core     variant       program     MIPS  ns/instr   x real   spread
@@ -72,6 +72,11 @@ huc6280                memory     111.1      9.00     73.8    43.8%
 huc6280                branch     224.3      4.46     77.2    41.1%
 huc6280                call       227.4      4.40    131.2    61.2%
 huc6280                mixed      145.0      6.89     70.3    33.2%
+sm83                   alu        146.9      6.81    297.8     8.7%
+sm83                   memory     198.4      5.04    379.1    13.8%
+sm83                   branch     170.9      5.85    283.2    20.2%
+sm83                   call       150.9      6.63    507.1    25.6%
+sm83                   mixed      190.0      5.26    342.2    16.1%
 spc700                 alu        188.0      5.32    447.6    45.5%
 spc700                 memory     200.0      5.00    731.8    50.5%
 spc700                 branch     211.1      4.74    507.9    59.8%

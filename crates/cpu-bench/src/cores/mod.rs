@@ -5,6 +5,7 @@ pub mod huc6280;
 pub mod m68000;
 pub mod mos6502;
 pub mod sh2;
+pub mod sm83;
 pub mod spc700;
 pub mod v30;
 pub mod w65c816;
