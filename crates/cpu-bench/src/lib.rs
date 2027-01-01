@@ -56,6 +56,7 @@ pub fn cases() -> Vec<Case> {
         cores::z80::cases(),
         cores::mos6502::cases(),
         cores::huc6280::cases(),
+        cores::sm83::cases(),
         cores::spc700::cases(),
         cores::w65c816::cases(),
         cores::m68000::cases(),

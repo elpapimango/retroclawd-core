@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Cargo workspace of 35 library crates under `crates/`, published as `rc-<dir name>` (the `[lib] name` stays the short name so
+Cargo workspace of 37 library crates under `crates/`, published as `rc-<dir name>` (the `[lib] name` stays the short name so
 `use z80::...` works). Consumed by retroclawd and retroclawd-tools. Release order is dependencies first: `rc-machine`, `rc-z80`,
 `rc-mos6502`, `rc-v30`, `rc-m68k` (then `rc-m68881`, `rc-pmmu`, `rc-mmu040`), `rc-cbm-dos`, `rc-d64`..., `rc-cpc-snapshot` and the other snapshot crates after `rc-z80`.
 A change to a public type is a version bump of that crate and of both consumers.

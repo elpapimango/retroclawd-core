@@ -1,0 +1,17 @@
+[package]
+name = "rc-sm83"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "The Game Boy's processor (Sharp SM83), exact to the machine cycle, with a disassembler"
+repository = "https://github.com/elpapimango/retroclawd-core"
+readme = "../../README.md"
+
+[lib]
+name = "sm83"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"
