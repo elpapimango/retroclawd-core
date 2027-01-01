@@ -16,11 +16,13 @@ Every crate is published on crates.io as `rc-<name>` and imported under its shor
 ## Accuracy
 
 - `rc-w65c816` passes the whole SingleStepTests 65816 suite (5,080,400 cases, final state, memory and cycle counts).
+- `rc-sm83` passes the SingleStepTests SM83 suite (499,000 cases, final state, memory and every cycle's access) except `STOP`, which
+  the suite counts as one byte and Pan Docs as two (see its `tests/singlestep.rs`).
 - `rc-spc700` passes the whole SingleStepTests SPC700 suite (256,000 cases).
 - `rc-m68k`'s 68000 engine (`m68000`) is checked against SingleStepTests 68000 (see its `tests/singlestep-expected.md`).
 - `rc-v30` passes the SingleStepTests V30 suite, recorded from a real chip: 1,743,883 single instructions and 360,967 with
   the trap flag, INT or NMI active (final state, undefined flags included, and memory; its clocks are a model and are not compared).
-- The suites are fetched, never committed: `scripts/fetch_singlesteptests.sh 65816 <folder>` (or `spc700`, `v30`), then
+- The suites are fetched, never committed: `scripts/fetch_singlesteptests.sh 65816 <folder>` (or `spc700`, `sm83`, `v30`), then
   `RC_SST_65816=<folder> cargo test --release -p rc-w65c816 --test singlestep`.
 
 The FPU and PMMU semantics are `[H?]`: written from documentation, with no reference to compare them with.
